@@ -22,7 +22,10 @@ export interface Stop {
 
 export interface Expense {
   id: string;
+  /** In the currency of the trip. */
   amount: number;
+  /** What was really paid, when that was in another currency. */
+  paid?: { amount: number; currency: string; rate: number };
   note: string;
   date: string;
   /** Top-level stop, or "" when not tied to one. */

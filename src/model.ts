@@ -33,9 +33,30 @@ export function fitToGoal(stops: Stop[], goal: number, travel: number): Stop[] |
 export const categoryAmounts = (stop: Stop) =>
   distribute(stop.amount, stop.categories.map((c) => c.share));
 
+/** Read what people type or paste: "1200", "1,200", "€1.200,50", "12,5". Null if it isn't an amount. */
+export function parseAmount(text: string): number | null {
+  const s = text.replace(/[^\d.,-]/g, "");
+  if (!/\d/.test(s) || s.startsWith("-")) return null;
+  const mark = Math.max(s.lastIndexOf("."), s.lastIndexOf(","));
+  const decimals = mark < 0 ? 0 : s.length - mark - 1;
+  // Three digits after the last mark are thousands, unless both marks are used.
+  const both = s.includes(".") && s.includes(",");
+  const whole = mark < 0 || (decimals === 3 && !both) || (s.split(s[mark]).length > 2);
+  const n = Number(whole ? s.replace(/[.,]/g, "") : `${s.slice(0, mark).replace(/[.,]/g, "")}.${s.slice(mark + 1)}`);
+  return Number.isFinite(n) && n < 1e10 ? n : null;
+}
+
+/** A stop after one of its categories gets a new amount. */
+export function withCategoryAmount(stop: Stop, index: number, amount: number): Stop {
+  // Nothing else can absorb the change, so the budget of the stop follows.
+  if (stop.categories.length === 1) return { ...stop, amount };
+  if (stop.amount <= 0)
+    return { ...stop, amount, categories: stop.categories.map((c, i) => ({ ...c, share: i === index ? 1 : 0 })) };
+  return { ...stop, categories: setCategoryAmount(stop, index, amount) };
+}
+
 /** Give one category a new amount; the others absorb the change in proportion. */
 export function setCategoryAmount(stop: Stop, index: number, amount: number): Category[] {
-  if (stop.amount <= 0 || stop.categories.length < 2) return stop.categories;
   const share = Math.min(1, Math.max(0, amount / stop.amount));
   const others = 1 - stop.categories[index].share;
   return stop.categories.map((c, i) => ({
@@ -102,6 +123,35 @@ export const editStop = (stops: Stop[], path: string[], fn: (stop: Stop) => Stop
 export function insertStop(stops: Stop[], stop: Stop): Stop[] {
   const at = stop.startDate ? stops.findIndex((s) => s.startDate > stop.startDate) : -1;
   return at < 0 ? [...stops, stop] : stops.toSpliced(at, 0, stop);
+}
+
+/** How many levels of stops inside stops the app offers. */
+export const MAX_LEVELS = 8;
+
+/** What looks wrong about a stop, in words. */
+export function stopIssues(stop: Stop, before: Stop | undefined, bounds: { startDate: string; endDate: string }): string[] {
+  const issues: string[] = [];
+  if (stop.startDate && ((bounds.startDate && stop.startDate < bounds.startDate) || (bounds.endDate && (stop.endDate || stop.startDate) > bounds.endDate)))
+    issues.push("Outside the dates around it");
+  if (before?.endDate && stop.startDate && stop.startDate < before.endDate) issues.push(`Overlaps ${before.name}`);
+  if (stop.split === "stops" && stop.children.length && stopTotal(stop.children) + legTotal(stop.children) > stop.amount)
+    issues.push("The stops inside cost more");
+  return issues;
+}
+
+/** Expenses as a file that spreadsheets open. */
+export function expensesCsv(trip: Trip): string {
+  const names = new Map(trip.stops.map((s) => [s.id, s.name]));
+  const cell = (v: string | number) => {
+    // A leading =, +, - or @ in text would run as a formula.
+    const s = typeof v === "string" && /^[=+\-@\t]/.test(v) ? `'${v}` : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  const rows = trip.expenses
+    .filter((e) => !e.deleted)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((e) => [e.date, e.note, e.category, names.get(e.stopId) ?? "Whole trip", e.amount, trip.currency, e.paid?.amount ?? e.amount, e.paid?.currency ?? trip.currency]);
+  return [["Date", "What for", "Category", "Stop", "Amount", "Currency", "Paid", "Paid in"], ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
 }
 
 const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;

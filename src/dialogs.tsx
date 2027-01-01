@@ -1,23 +1,24 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import type { Expense, Stop, Trip } from "../shared/types";
-import { CATEGORY_IDEAS, categoryTone, CURRENCIES, money, newStop, newTrip, STOP_TONES, today, uid } from "./model";
-import { linkUrl, notify, restore, saveTrip, useStore } from "./store";
-import { Field, Icon, SaveFoot, Sheet, type IconName } from "./ui";
+import { CATEGORY_IDEAS, categoryTone, CURRENCIES, formatRange, money, newStop, newTrip, STOP_TONES, today, uid } from "./model";
+import { loadRates } from "./rates";
+import { linkUrl, notify, restore, saveTrip, stamp, useStore } from "./store";
+import { download, Field, Icon, SaveFoot, Sheet, type IconName } from "./ui";
 
 const number = (text: string) => Math.max(0, Number(text) || 0);
 
-function DateRange({ start, end, min, max }: { start: string; end: string; min?: string; max?: string }) {
+function DateRange({ start, end }: { start: string; end: string }) {
   const [from, setFrom] = useState(start);
   const [to, setTo] = useState(end);
   return (
     <div className="pair">
       <Field label="From">
-        {(id) => <input id={id} className="lg-input" type="date" name="startDate" value={from} min={min || undefined} max={max || undefined}
+        {(id) => <input id={id} className="lg-input" type="date" name="startDate" value={from}
           onChange={(e) => { setFrom(e.target.value); if (to && e.target.value > to) setTo(e.target.value); }} />}
       </Field>
       <Field label="To">
-        {(id) => <input id={id} className="lg-input" type="date" name="endDate" value={to} min={from || min || undefined} max={max || undefined}
+        {(id) => <input id={id} className="lg-input" type="date" name="endDate" value={to} min={from || undefined}
           onChange={(e) => setTo(e.target.value)} />}
       </Field>
     </div>
@@ -45,7 +46,7 @@ export function TripDialog({ trip, onClose }: { trip?: Trip; onClose: () => void
         <Field label="Budget goal" scrub>
           {(id) => <input id={id} className="lg-input lg-num" name="budget" type="number" min="0" step="1" inputMode="numeric" required defaultValue={trip?.budget} />}
         </Field>
-        <Field label="Currency">
+        <Field label="Currency" hint={trip ? "Changing it relabels amounts, it doesn't convert them." : undefined}>
           {(id) => (
             <select id={id} className="lg-select" name="currency" defaultValue={currency}>
               {[...new Set([currency, ...CURRENCIES])].map((c) => <option key={c}>{c}</option>)}
@@ -78,7 +79,8 @@ export function StopDialog({ stop, tone: startTone, bounds, spare, currency, onS
       <Field label={`Budget in ${currency}`} scrub hint={!stop && spare > 0 ? `${money(spare, currency)} is still unplanned.` : undefined}>
         {(id) => <input id={id} className="lg-input lg-num" name="amount" type="number" min="0" step="1" inputMode="numeric" required defaultValue={stop?.amount} />}
       </Field>
-      <DateRange start={stop?.startDate ?? ""} end={stop?.endDate ?? ""} min={bounds.startDate} max={bounds.endDate} />
+      <DateRange start={stop?.startDate ?? ""} end={stop?.endDate ?? ""} />
+      {bounds.startDate && <p className="lg-hint">The trip around it is {formatRange(bounds.startDate, bounds.endDate)}.</p>}
       <div className="lg-field">
         <span className="lg-label">Color</span>
         <div className="lg-swatches" role="group" aria-label="Color">
@@ -137,6 +139,24 @@ export function ExpenseDialog({ trip, expense, categories, onSave, onDelete, onC
   const last = trip.expenses.filter((e) => !e.deleted).at(-1);
   const names = [...new Set([...categories, ...CATEGORY_IDEAS, "Other", ...(expense ? [expense.category] : [])])];
   const [category, setCategory] = useState(expense?.category ?? last?.category ?? names[0]);
+  const [amount, setAmount] = useState(String(expense?.paid?.amount ?? expense?.amount ?? ""));
+  // The next coffee is usually paid like the last one.
+  const [currency, setCurrency] = useState(expense ? expense.paid?.currency ?? trip.currency : last?.paid?.currency ?? trip.currency);
+  const [rate, setRate] = useState(String(expense?.paid?.rate ?? ""));
+  const [noRate, setNoRate] = useState(false);
+  const foreign = currency !== trip.currency;
+  useEffect(() => {
+    if (!foreign || rate) return;
+    let gone = false;
+    void loadRates(trip.currency).then((rates) => {
+      if (gone) return;
+      if (rates?.[currency]) setRate(String(Number(rates[currency].toPrecision(6))));
+      else setNoRate(true);
+    });
+    return () => { gone = true; };
+  }, [currency]);
+  const paid = number(amount);
+  const converted = foreign ? (number(rate) > 0 ? Math.round((paid / number(rate)) * 100) / 100 : 0) : Math.round(paid * 100) / 100;
   return (
     <Sheet title={expense ? "Edit expense" : "Add an expense"} onClose={onClose}
       foot={<>
@@ -144,15 +164,32 @@ export function ExpenseDialog({ trip, expense, categories, onSave, onDelete, onC
         <SaveFoot save={expense ? "Save expense" : "Add expense"} />
       </>}
       onSubmit={(get) => onSave({
-        id: expense?.id ?? uid(), amount: Math.round(number(get("amount")) * 100) / 100, note: get("note"),
-        category, stopId: get("stopId"), date: get("date"), updatedAt: Date.now(),
+        id: expense?.id ?? uid(), amount: converted, note: get("note"),
+        paid: foreign ? { amount: paid, currency, rate: number(rate) } : undefined,
+        category, stopId: get("stopId"), date: get("date"), updatedAt: stamp(expense?.updatedAt),
       })}>
       <div className="pair">
-        <Field label={`Amount in ${trip.currency}`}>
-          {(id) => <input id={id} className="lg-input lg-num" name="amount" type="number" min="0.01" step="0.01" inputMode="decimal" required autoFocus defaultValue={expense?.amount} />}
+        <Field label="Amount">
+          {(id) => <input id={id} className="lg-input lg-num" name="amount" type="number" min="0.01" step="0.01" inputMode="decimal" required autoFocus
+            value={amount} onChange={(e) => setAmount(e.target.value)} />}
         </Field>
-        <Field label="Date">{(id) => <input id={id} className="lg-input" name="date" type="date" required defaultValue={date} />}</Field>
+        <Field label="Paid in">
+          {(id) => (
+            <select id={id} className="lg-select" value={currency} onChange={(e) => { setCurrency(e.target.value); setRate(""); setNoRate(false); }}>
+              {[...new Set([trip.currency, currency, ...CURRENCIES])].map((c) => <option key={c}>{c}</option>)}
+            </select>
+          )}
+        </Field>
       </div>
+      {foreign && (
+        <Field label={`${currency} for 1 ${trip.currency}`} hint={<>
+          {converted > 0 && <b>{money(converted, trip.currency)}. </b>}
+          {noRate ? "No rate found. Type the one you got." : <>Change it if your bank gave you another rate. <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">Rates By Exchange Rate API</a></>}
+        </>}>
+          {(id) => <input id={id} className="lg-input lg-num" type="number" min="0.000001" step="any" inputMode="decimal" required value={rate} onChange={(e) => setRate(e.target.value)} />}
+        </Field>
+      )}
+      <Field label="Date">{(id) => <input id={id} className="lg-input" name="date" type="date" required defaultValue={date} />}</Field>
       <Field label="What for">
         {(id) => <input id={id} className="lg-input" name="note" maxLength={200} defaultValue={expense?.note} placeholder="Ramen in Shinjuku" />}
       </Field>
@@ -240,11 +277,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <h3>Backup</h3>
         <div className="lg-row">
           <button type="button" className="lg-button" onClick={() => {
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
-            a.download = `travel-budget-${today()}.json`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            download(`travel-budget-${today()}.json`, JSON.stringify(doc, null, 2), "application/json");
           }}>Download backup</button>
           <label className="lg-button file">
             Restore backup

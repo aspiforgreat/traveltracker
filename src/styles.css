@@ -67,6 +67,7 @@ h2 { font: 650 17px/22px var(--font-lg-sans); letter-spacing: -0.012em; }
 .stop-name b { display: block; font: 600 15px/20px var(--font-lg-sans); overflow-wrap: anywhere; }
 .stop-name:hover b { text-decoration: underline; }
 .stop .amount { font-weight: 650; }
+.issues { display: flex; flex-wrap: wrap; gap: var(--lg-s2); padding: var(--lg-s2) 0 0 52px; }
 .can-drop { background: var(--lg-fill); }
 .leg .amount { margin-right: 94px; } /* lines up with the amount of the stop below */
 @media (max-width: 640px) {

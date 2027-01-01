@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isDoc, mergeDocs } from "../shared/merge";
+import { isDoc, mergeDocs, slim } from "../shared/merge";
 import type { Doc, Trip } from "../shared/types";
 
 const DOC = "travel.doc";
@@ -24,6 +24,8 @@ function parse(text: string | null): Doc {
     const doc: unknown = JSON.parse(text ?? "");
     if (isDoc(doc)) return doc;
   } catch { /* first visit */ }
+  // Never overwrite something unreadable without keeping a copy.
+  if (text) write("travel.doc.unreadable", text);
   return { v: 1, trips: [] };
 }
 function newKey(): string {
@@ -70,12 +72,15 @@ async function sync() {
   const sending = dirty;
   const at = edits;
   const usedKey = key;
+  const body = sending ? JSON.stringify(state.doc) : undefined;
   if (sending) set({ sync: "saving" });
   try {
     const res = await fetch("/api/sync", {
       method: sending ? "POST" : "GET",
       headers: { "x-trips-key": usedKey, ...(sending && { "Content-Type": "application/json" }) },
-      body: sending ? JSON.stringify(state.doc) : undefined,
+      body,
+      // Lets a save finish when the app is closed right after an edit.
+      keepalive: !!body && body.length < 60_000,
     });
     if (res.status === 413) return set({ sync: "full" });
     if (!res.ok) throw new Error(String(res.status));
@@ -85,6 +90,8 @@ async function sync() {
     if (sending && at === edits) setDirty(false);
     const doc = mergeDocs(state.doc, remote);
     const changed = JSON.stringify(doc) !== JSON.stringify(state.doc);
+    // Undo would put back a version from before the other device's edit.
+    if (changed) forgetUndo();
     set({ sync: dirty ? "saving" : "saved", ...(changed && { doc }) });
   } catch {
     set({ sync: "local" });
@@ -97,18 +104,20 @@ async function sync() {
 
 function change(doc: Doc) {
   // An undo restores the whole trip, so it must not outlive the next edit.
-  dropUndo?.();
-  dropUndo = undefined;
+  forgetUndo();
   edits++;
   setDirty(true);
-  set({ doc, sync: state.sync === "local" || state.sync === "full" ? state.sync : "saving" });
+  set({ doc: slim(doc), sync: state.sync === "local" || state.sync === "full" ? state.sync : "saving" });
   schedule();
 }
 
 const byId = (id: string) => state.doc.trips.find((t) => t.id === id);
 
+/** A time later than the last edit, even if this device's clock runs behind. */
+export const stamp = (last = 0) => Math.max(Date.now(), last + 1);
+
 export function saveTrip(trip: Trip) {
-  const saved = { ...trip, updatedAt: Date.now() };
+  const saved = { ...trip, updatedAt: stamp(byId(trip.id)?.updatedAt) };
   change({
     v: 1,
     trips: byId(trip.id) ? state.doc.trips.map((t) => (t.id === trip.id ? saved : t)) : [...state.doc.trips, saved],
@@ -122,15 +131,15 @@ export function editTrip(id: string, fn: (trip: Trip) => Trip, message?: string)
   saveTrip(fn(before));
   if (!message) return;
   notify(message, () => {
-    const now = Date.now();
     const current = byId(id);
+    const latest = new Map(current?.expenses.map((e) => [e.id, e.updatedAt]));
     // Restored expenses need a newer stamp to win over the change being undone,
     // and ones added since must survive the undo.
     const kept = new Set(before.expenses.map((e) => e.id));
     saveTrip({
       ...before,
       expenses: [
-        ...before.expenses.map((e) => ({ ...e, updatedAt: now })),
+        ...before.expenses.map((e) => ({ ...e, updatedAt: stamp(latest.get(e.id) ?? e.updatedAt) })),
         ...(current?.expenses ?? []).filter((e) => !kept.has(e.id)),
       ],
     });
@@ -138,10 +147,16 @@ export function editTrip(id: string, fn: (trip: Trip) => Trip, message?: string)
 }
 
 let dropUndo: (() => void) | undefined;
+function forgetUndo() {
+  dropUndo?.();
+  dropUndo = undefined;
+}
 export function notify(text: string, undo?: () => void) {
   const leave = window.LiquidGlass?.toast(text, undo ? { undo } : {});
   dropUndo = undo && leave;
 }
+
+export const deleteTrip = (trip: Trip) => editTrip(trip.id, (t) => ({ ...t, deleted: true }), `${trip.name} deleted`);
 
 export const linkUrl = () => `${location.origin}/#/link/${key}`;
 export const isKey = (k: string) => /^[a-z2-9]{26}$/.test(k);

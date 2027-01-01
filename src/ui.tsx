@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { money } from "./model";
+import { money, parseAmount } from "./model";
 
 const ICONS = {
   trips: "M4 8h16v11H4zM9 8V5h6v3M4 13h16",
@@ -18,6 +18,7 @@ const ICONS = {
   calendar: "M4 6h16v14H4zM4 10h16M8 3.500V7M16 3.500V7",
   fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   travel: "M3 12h18M15 6l6 6-6 6",
+  download: "M12 4v11M7 11l5 5 5-5M5 20h14",
   home: "M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z",
   split: "M12 20v-7L5 6M12 13l7-7M5 11V6h5M19 11V6h-5",
   sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400",
@@ -60,12 +61,13 @@ export function Sheet({ title, onClose, onSubmit, children, foot, small }: {
     if (window.LiquidGlass) void window.LiquidGlass.open(el);
     else el.showModal();
   }, []);
+  const unsaved = useRef(false);
+  const close = () => (window.LiquidGlass ? window.LiquidGlass.close(ref.current!) : ref.current!.close());
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     if (onSubmit?.((name) => String(data.get(name) ?? "").trim()) === false) return;
-    if (window.LiquidGlass) window.LiquidGlass.close(ref.current!);
-    else ref.current!.close();
+    close();
   };
   const inside = (
     <>
@@ -79,8 +81,18 @@ export function Sheet({ title, onClose, onSubmit, children, foot, small }: {
     </>
   );
   return (
-    <dialog ref={ref} className={`lg-sheet${small ? " is-small" : ""}`} aria-labelledby={id} onClose={(e) => e.target === ref.current && onClose()}>
-      {onSubmit ? <form onSubmit={submit}>{inside}</form> : inside}
+    <dialog ref={ref} className={`lg-sheet${small ? " is-small" : ""}`} aria-labelledby={id}
+      onClose={(e) => e.target === ref.current && onClose()}
+      // The buttons in the footer say what they do. Anything else may be a slip.
+      onClickCapture={(e) => { if ((e.target as Element).closest(".lg-foot [data-close]")) unsaved.current = false; }}
+      onCancel={(e) => {
+        if (e.target !== ref.current || !unsaved.current || !window.LiquidGlass) return;
+        e.preventDefault();
+        void window.LiquidGlass.confirm({ title: "Discard what you typed?", action: "Discard", cancel: "Keep editing", danger: true }).then((yes) => {
+          if (yes) { unsaved.current = false; close(); }
+        });
+      }}>
+      {onSubmit ? <form onSubmit={submit} onInput={() => { unsaved.current = true; }}>{inside}</form> : inside}
     </dialog>
   );
 }
@@ -112,8 +124,8 @@ export function MoneyInput({ value, currency, label, onSave }: {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft === null) return;
-    const n = Math.round(Number(draft.replace(",", ".")));
-    if (Number.isFinite(n) && n >= 0 && n !== value) onSave(n);
+    const n = draft.trim() === "" ? 0 : parseAmount(draft);
+    if (n !== null && Math.round(n) !== value) onSave(Math.round(n));
     setDraft(null);
   };
   return (
@@ -131,7 +143,7 @@ export function MoneyInput({ value, currency, label, onSave }: {
         // A mouse click places the caret after focus, so select once more.
         requestAnimationFrame(() => el.value === raw && el.select());
       }}
-      onChange={(e) => /^\d{0,9}([.,]\d{0,2})?$/.test(e.target.value) && setDraft(e.target.value)}
+      onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter") e.currentTarget.blur();
@@ -196,4 +208,12 @@ export function Meter({ name, tone, planned, spent, currency, max }: {
       </span>
     </li>
   );
+}
+
+export function download(name: string, text: string, type: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }

@@ -52,6 +52,34 @@ describe("budget maths", () => {
   });
 });
 
+describe("typing and checking", () => {
+  it("reads amounts the way people write them", () => {
+    const cases: [string, number | null][] = [["1200", 1200], ["1,200", 1200], ["1.200", 1200], ["€1,200.50", 1200.5], ["1.200,50", 1200.5], ["12,5", 12.5], ["1,234,567", 1234567], ["", null], ["abc", null], ["-5", null]];
+    for (const [text, n] of cases) expect(m.parseAmount(text), text).toBe(n);
+  });
+  it("lets a lone category or an empty budget be set", () => {
+    const one = m.newStop({ amount: 100, categories: m.addCategory([], "Food") });
+    expect(m.withCategoryAmount(one, 0, 50).amount).toBe(50);
+    const two = m.newStop({ amount: 0, categories: m.addCategory(one.categories, "Fun") });
+    expect(m.categoryAmounts(m.withCategoryAmount(two, 1, 80))).toEqual([0, 80]);
+  });
+  it("points out stops that don't fit", () => {
+    const a = m.newStop({ name: "A", startDate: "2027-05-01", endDate: "2027-05-05" });
+    const b = m.newStop({ name: "B", startDate: "2027-05-04", endDate: "2027-05-20", amount: 10, split: "stops", children: [m.newStop({ amount: 20 })] });
+    expect(m.stopIssues(a, undefined, { startDate: "2027-05-01", endDate: "2027-05-10" })).toEqual([]);
+    expect(m.stopIssues(b, a, { startDate: "2027-05-01", endDate: "2027-05-10" })).toHaveLength(3);
+  });
+  it("writes a spreadsheet that can't run formulas", () => {
+    const csv = m.expensesCsv(m.newTrip({ expenses: [expense({ note: '=1+1, "x"', date: "2027-01-01", category: "Food" })] }));
+    expect(csv.split("\r\n")[1]).toBe('2027-01-01,"\'=1+1, ""x""",Food,Whole trip,1,EUR,1,EUR');
+  });
+  it("keeps the deepest stops the app offers", () => {
+    let stop = m.newStop({});
+    for (let i = 0; i < m.MAX_LEVELS + 1; i++) stop = m.newStop({ split: "stops", children: [stop] });
+    expect(isDoc(doc(m.newTrip({ stops: [stop] })))).toBe(true);
+  });
+});
+
 describe("merging devices", () => {
   it("keeps expenses from one device and plan edits from the other", () => {
     const base = m.newTrip({ id: "t", name: "Old", updatedAt: 1 });
@@ -67,7 +95,13 @@ describe("merging devices", () => {
     const gone = { ...trip, updatedAt: 2, deleted: true, expenses: [expense({ updatedAt: 2, deleted: true })] };
     const merged = mergeDocs(doc(gone), doc(trip));
     expect(merged.trips[0].deleted).toBe(true);
-    expect(merged.trips[0].expenses[0].deleted).toBe(true);
+    expect(merged.trips[0].expenses).toEqual([]);
+  });
+  it("forgets what was in deleted expenses but still deletes them elsewhere", () => {
+    const trip = m.newTrip({ id: "t", updatedAt: 1, expenses: [expense({ note: "private" })] });
+    const after = { ...trip, updatedAt: 2, expenses: [expense({ note: "private", updatedAt: 2, deleted: true })] };
+    const [e] = mergeDocs(doc(after), doc(trip)).trips[0].expenses;
+    expect([e.deleted, e.note, e.amount]).toEqual([true, "", 0]);
   });
   it("rejects malformed data", () => {
     expect(isDoc(doc(m.exampleTrip()))).toBe(true);

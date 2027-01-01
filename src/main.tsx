@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Component, StrictMode, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Trip } from "../shared/types";
 import "./styles.css";
@@ -8,13 +8,13 @@ import { StopPage } from "./StopPage";
 import { isCurrentKey, isKey, linkTo, start, useStore, type SyncState } from "./store";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
-import { Icon, SaveFoot, Sheet, useGlassEvent, type IconName } from "./ui";
+import { download, Icon, SaveFoot, Sheet, useGlassEvent, type IconName } from "./ui";
 
 const SYNC: Record<SyncState, string> = {
   idle: "",
   saving: "Saving",
   saved: "Saved",
-  local: "Saved on this device only",
+  local: "On this device only",
   full: "Too much to sync. Delete an old trip.",
 };
 
@@ -141,6 +141,25 @@ function App() {
   );
 }
 
+/** If a screen breaks, the trips are still there: say so and offer them. */
+class Safety extends Component<{ children: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError() { return { broken: true }; }
+  render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <main>
+        <h1>This screen stopped working</h1>
+        <p className="lead">Your trips are still saved. Go back to the start, or download a copy of them first.</p>
+        <div className="lg-row">
+          <button type="button" className="lg-button is-primary" onClick={() => { location.hash = "#/"; location.reload(); }}>Back to your trips</button>
+          <button type="button" className="lg-button" onClick={() => download("travel-budget-rescue.json", localStorage.getItem("travel.doc") ?? "", "application/json")}>Download backup</button>
+        </div>
+      </main>
+    );
+  }
+}
+
 start();
-createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><Safety><App /></Safety></StrictMode>);
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js");

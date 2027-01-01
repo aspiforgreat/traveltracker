@@ -57,12 +57,12 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
       <section className="lg-card summary" aria-label="Budget">
         <div className="summary-main">
           <div>
-            <span className="lg-label">{left < 0 ? "Over the goal by" : "Left to plan"}</span>
-            <Roll className="big" value={$(Math.abs(left))} />
+            <span className="lg-label">{goal <= 0 ? "Planned so far" : left < 0 ? "Over the goal by" : "Left to plan"}</span>
+            <Roll className="big" value={$(goal <= 0 ? allocated + travel : Math.abs(left))} />
           </div>
-          <div className="lg-tank" data-tone={left < 0 ? "rose" : undefined} data-value={Math.min(used, 100)} aria-label="Share of the goal planned">
+          {goal > 0 && <div className="lg-tank" data-tone={left < 0 ? "rose" : undefined} data-value={Math.min(used, 100)} aria-label="Share of the goal planned">
             <span>{used}%</span>
-          </div>
+          </div>}
         </div>
         <div className="summary-facts">
           <ScrubField label="Goal" value={goal} onSave={onGoal} />
@@ -80,7 +80,8 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
           <div className="lg-row">
             <button type="button" className="lg-button" onClick={fit} disabled={left === 0 || goal <= 0}><Icon name="fit" /> Fit stops to goal</button>
             {stops.length > 1 && <button type="button" className="lg-button" onClick={() => setMoving({})}><Icon name="move" /> Move money</button>}
-            {left < 0 && <span className="lg-status is-bad">{$(-left)} over the goal</span>}
+            {goal <= 0 && <span className="lg-status is-warn">Set a goal to see what is left</span>}
+            {left < 0 && goal > 0 && <span className="lg-status is-bad">{$(-left)} over the goal</span>}
             {left === 0 && goal > 0 && <span className="lg-status is-ok">Exactly on the goal</span>}
           </div>
         )}
@@ -98,6 +99,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
             const n = m.nights(stop.startDate, stop.endDate);
             const gone = spent?.get(stop.id) ?? 0;
             const tone = m.stopTone(stop, i);
+            const issues = m.stopIssues(stop, stops[i - 1], bounds);
             return (
               <li key={stop.id} data-tone={tone} className={dragged && dragged !== stop.id ? "can-drop" : undefined} style={{ "--line": "var(--tone)" } as CSSProperties}
                 onDragOver={(e) => dragged && e.preventDefault()}
@@ -130,6 +132,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
                   </Menu>
                   <button type="button" data-grip="" aria-label={`Reorder ${stop.name}. Hold Alt and press an arrow key.`} />
                 </div>
+                {issues.length > 0 && <div className="issues">{issues.map((x) => <span key={x} className="lg-status is-warn">{x}</span>)}</div>}
               </li>
             );
           })}

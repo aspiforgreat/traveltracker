@@ -3,8 +3,8 @@ import type { Expense, Trip } from "../shared/types";
 import { ExpenseDialog, TripDialog } from "./dialogs";
 import * as m from "./model";
 import { Plan } from "./Plan";
-import { editTrip, saveTrip } from "./store";
-import { Icon, Menu, Meter, Roll, useGlassEvent, useSafeId } from "./ui";
+import { deleteTrip, editTrip, saveTrip, stamp } from "./store";
+import { download, Icon, Menu, Meter, Roll, useGlassEvent, useSafeId } from "./ui";
 
 const active = (trip: Trip) => trip.expenses.filter((e) => !e.deleted);
 function total(expenses: Expense[], by: (e: Expense) => string) {
@@ -78,7 +78,7 @@ function Spending({ trip, adding, onAdding }: { trip: Trip; adding: boolean; onA
       ...t,
       expenses: t.expenses.some((e) => e.id === expense.id) ? t.expenses.map((e) => (e.id === expense.id ? expense : e)) : [...t.expenses, expense],
     }), message);
-  const remove = (e: Expense) => put({ ...e, deleted: true, updatedAt: Date.now() }, "Expense deleted");
+  const remove = (e: Expense) => put({ ...e, deleted: true, updatedAt: stamp(e.updatedAt) }, "Expense deleted");
 
   return (
     <>
@@ -150,7 +150,7 @@ function Spending({ trip, adding, onAdding }: { trip: Trip; adding: boolean; onA
                       <span className="lg-appicon" data-tone={m.categoryTone(e.category)} aria-hidden="true">{e.category.charAt(0)}</span>
                       <button type="button" className="expense" onClick={() => setEditing(e)}>
                         <b>{e.note || e.category}</b>
-                        <span className="facts">{e.note && <span>{e.category}</span>}<span>{stopName(e)}</span></span>
+                        <span className="facts">{e.note && <span>{e.category}</span>}<span>{stopName(e)}</span>{e.paid && <span>{m.money(e.paid.amount, e.paid.currency)}</span>}</span>
                       </button>
                       <span className="lg-end">{$(e.amount)}</span>
                     </div>
@@ -192,8 +192,9 @@ export function TripPage({ trip, tab, adding, onAdding }: {
         <Menu label="More for this trip">
           <button type="button" onClick={() => setEditing(true)}><Icon name="edit" /> Edit trip</button>
           <button type="button" onClick={() => { const copy = m.duplicateTrip(trip); saveTrip(copy); location.hash = `#/trip/${copy.id}`; }}><Icon name="copy" /> Duplicate plan</button>
+          {active(trip).length > 0 && <button type="button" onClick={() => download(`${trip.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "trip"}-expenses.csv`, `\uFEFF${m.expensesCsv(trip)}`, "text/csv")}><Icon name="download" /> Expenses as spreadsheet</button>}
           <hr />
-          <button type="button" className="is-danger" onClick={() => { location.hash = "#/"; editTrip(trip.id, (t) => ({ ...t, deleted: true }), `${trip.name} deleted`); }}><Icon name="trash" /> Delete trip</button>
+          <button type="button" className="is-danger" onClick={() => { location.hash = "#/"; deleteTrip(trip); }}><Icon name="trash" /> Delete trip</button>
         </Menu>
       </header>
       {tab === "spending" ? <Spending trip={trip} adding={adding} onAdding={onAdding} /> : (

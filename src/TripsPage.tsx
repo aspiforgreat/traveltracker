@@ -1,10 +1,10 @@
 import type { Trip } from "../shared/types";
 import * as m from "./model";
-import { editTrip, saveTrip, useStore } from "./store";
+import { deleteTrip, saveTrip, useStore } from "./store";
 import { Icon, Menu } from "./ui";
 
 function when(trip: Trip, now: string): string | undefined {
-  if (!trip.startDate || trip.endDate < now) return;
+  if (!trip.startDate || (trip.endDate || trip.startDate) < now) return;
   if (trip.startDate <= now) return "On now";
   const days = m.nights(now, trip.startDate);
   return days === 1 ? "Tomorrow" : `In ${days} days`;
@@ -38,7 +38,7 @@ function TripCard({ trip, now }: { trip: Trip; now: string }) {
         <a href={`#/spending/${trip.id}`}><Icon name="spending" /> Open spending</a>
         <button type="button" onClick={() => saveTrip(m.duplicateTrip(trip))}><Icon name="copy" /> Duplicate plan</button>
         <hr />
-        <button type="button" className="is-danger" onClick={() => editTrip(trip.id, (t) => ({ ...t, deleted: true }), `${trip.name} deleted`)}><Icon name="trash" /> Delete trip</button>
+        <button type="button" className="is-danger" onClick={() => deleteTrip(trip)}><Icon name="trash" /> Delete trip</button>
       </Menu>
     </article>
   );
@@ -48,7 +48,7 @@ export function TripsPage({ onNew }: { onNew: () => void }) {
   const { doc } = useStore();
   const now = m.today();
   const trips = doc.trips.filter((t) => !t.deleted);
-  const past = trips.filter((t) => t.endDate && t.endDate < now).sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const past = trips.filter((t) => t.startDate && (t.endDate || t.startDate) < now).sort((a, b) => b.startDate.localeCompare(a.startDate));
   const ahead = trips.filter((t) => !past.includes(t)).sort((a, b) => (a.startDate || "9999").localeCompare(b.startDate || "9999"));
   return (
     <main>

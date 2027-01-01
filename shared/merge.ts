@@ -16,31 +16,46 @@ function mergeById<T extends { id: string; updatedAt: number }>(
   return [...out.values()];
 }
 
+/** Deleted things keep only what other devices need to delete them too. */
+export const slim = (doc: Doc): Doc => ({
+  v: 1,
+  trips: doc.trips.map((t) =>
+    t.deleted
+      ? { ...t, name: "", description: "", stops: [], expenses: [] }
+      : t.expenses.some((e) => e.deleted && (e.note || e.amount || e.paid))
+        ? { ...t, expenses: t.expenses.map((e) => (e.deleted ? { ...e, note: "", amount: 0, paid: undefined } : e)) }
+        : t,
+  ),
+});
+
 /**
  * Combine two copies of the data. Trips resolve as a whole, but expenses merge
  * one by one, so logging costs on a phone never loses plan edits from a PC.
  */
 export function mergeDocs(a: Doc, b: Doc): Doc {
-  return {
+  return slim({
     v: 1,
-    trips: mergeById<Trip>(a.trips, b.trips, (older, newer) => ({
-      ...newer,
-      expenses: mergeById<Expense>(older.expenses, newer.expenses),
-    })),
-  };
+    trips: mergeById<Trip>(a.trips, b.trips, (older, newer) =>
+      newer.deleted ? newer : { ...newer, expenses: mergeById<Expense>(older.expenses, newer.expenses) },
+    ),
+  });
 }
 
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const str = (x: unknown) => typeof x === "string" && x.length <= 2000;
 const obj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
 
+/** Levels of stops inside stops. The app stops offering more well before this. */
+const MAX_DEPTH = 12;
+
 function isStop(x: unknown, depth = 0): boolean {
   return (
-    depth < 8 &&
+    depth < MAX_DEPTH &&
     obj(x) &&
     [x.id, x.name, x.startDate, x.endDate].every(str) &&
     num(x.amount) &&
     num(x.arrivalCost) &&
+    (x.tone === undefined || str(x.tone)) &&
     (x.split === "categories" || x.split === "stops") &&
     Array.isArray(x.categories) &&
     x.categories.every((c) => obj(c) && str(c.id) && str(c.name) && num(c.share)) &&
@@ -50,7 +65,8 @@ function isStop(x: unknown, depth = 0): boolean {
 }
 
 const isExpense = (x: unknown) =>
-  obj(x) && [x.id, x.note, x.date, x.stopId, x.category].every(str) && num(x.amount) && num(x.updatedAt);
+  obj(x) && [x.id, x.note, x.date, x.stopId, x.category].every(str) && num(x.amount) && num(x.updatedAt) &&
+  (x.paid === undefined || (obj(x.paid) && num(x.paid.amount) && num(x.paid.rate) && str(x.paid.currency)));
 
 const isTrip = (x: unknown) =>
   obj(x) &&

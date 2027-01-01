@@ -4,14 +4,14 @@ Plan what a trip costs stop by stop, then track what you actually spend.
 
 - **Plan:** a budget goal, stops in order, and the travel cost of each leg. Drag the knobs on the route bar or the grips in the list, or fit every stop to the goal at once.
 - **Split:** break a stop down by category, or into smaller stops with their own legs.
-- **Spending:** log expenses by stop and category and compare them with the plan. Filter by category, day or text.
+- **Spending:** log expenses by stop and category, in any currency, and compare them with the plan. Filter by category, day or text.
 - **Any device:** edits save on the device first and then sync. There is no login; Settings gives a private link (and QR code) that opens the same trips elsewhere.
 
 ## Development
 
 ```sh
 npm install
-npm run dev     # app only; shows "Saved on this device only" without the API
+npm run dev     # app only; shows "On this device only" without the API
 npm test
 npm run build
 ```

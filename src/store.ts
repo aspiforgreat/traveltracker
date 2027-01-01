@@ -11,7 +11,6 @@ export type SyncState = "idle" | "saving" | "saved" | "local" | "full";
 interface State {
   doc: Doc;
   sync: SyncState;
-  toast: { text: string; undo?: () => void; id: number } | null;
 }
 
 function read(name: string): string | null {
@@ -38,7 +37,7 @@ function newKey(): string {
 
 let key = read(KEY) ?? newKey();
 write(KEY, key);
-let state: State = { doc: parse(read(DOC)), sync: "idle", toast: null };
+let state: State = { doc: parse(read(DOC)), sync: "idle" };
 let edits = 0;
 let dirty = read(DIRTY) === "1";
 const listeners = new Set<() => void>();
@@ -98,7 +97,8 @@ async function sync() {
 
 function change(doc: Doc) {
   // An undo restores the whole trip, so it must not outlive the next edit.
-  if (state.toast?.undo) dismiss();
+  dropUndo?.();
+  dropUndo = undefined;
   edits++;
   setDirty(true);
   set({ doc, sync: state.sync === "local" || state.sync === "full" ? state.sync : "saving" });
@@ -137,15 +137,10 @@ export function editTrip(id: string, fn: (trip: Trip) => Trip, message?: string)
   });
 }
 
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let dropUndo: (() => void) | undefined;
 export function notify(text: string, undo?: () => void) {
-  clearTimeout(toastTimer);
-  set({ toast: { text, undo, id: Date.now() } });
-  toastTimer = setTimeout(dismiss, undo ? 8000 : 4500);
-}
-export function dismiss() {
-  clearTimeout(toastTimer);
-  set({ toast: null });
+  const leave = window.LiquidGlass?.toast(text, undo ? { undo } : {});
+  dropUndo = undo && leave;
 }
 
 export const linkUrl = () => `${location.origin}/#/link/${key}`;

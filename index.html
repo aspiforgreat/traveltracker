@@ -1,16 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-accent="teal" data-glass="vivid">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Travel budget</title>
     <meta name="description" content="Plan what a trip costs stop by stop, then track what you spend." />
-    <meta name="theme-color" content="#0B3C49" />
+    <meta name="theme-color" content="#ecebe7" />
+    <script>
+      // Before the first paint, so the page never flashes in the other theme.
+      (() => {
+        const root = document.documentElement;
+        const dark = matchMedia("(prefers-color-scheme: dark)");
+        window.applyLook = () => {
+          let look = {};
+          try { look = JSON.parse(localStorage.getItem("travel.look")) || {}; } catch {}
+          const theme = look.theme === "light" || look.theme === "dark" ? look.theme : dark.matches ? "dark" : "light";
+          root.dataset.theme = theme;
+          root.dataset.accent = look.accent || "teal";
+          document.querySelector('meta[name="theme-color"]').content = theme === "dark" ? "#0c0a09" : "#ecebe7";
+        };
+        applyLook();
+        dark.addEventListener("change", applyLook);
+      })();
+    </script>
+    <!-- Liquid Glass, loaded live so changes to the design library reach this app by themselves. -->
+    <link rel="stylesheet" href="https://aspiforgreat-liquid-glass.vercel.app/v1/glass.css" crossorigin />
+    <script src="https://aspiforgreat-liquid-glass.vercel.app/v1/glass.js" crossorigin defer></script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
   </head>
-  <body>
+  <body class="lg">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

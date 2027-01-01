@@ -16,6 +16,8 @@ export interface Stop {
   split: "categories" | "stops";
   categories: Category[];
   children: Stop[];
+  /** Category color from the design library. Stays with the stop when it moves. */
+  tone?: string;
 }
 
 export interface Expense {

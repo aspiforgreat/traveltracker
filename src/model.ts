@@ -152,8 +152,24 @@ export const flag = (name: string) => {
   return FLAGS.get(n) ?? FLAGS.get(n.split(",").at(-1)!.trim()) ?? "";
 };
 
-export const LINE_COLORS = ["#0E7C7B", "#E4572E", "#3D5A98", "#D99A00", "#8C3B76", "#4B8B3B", "#C2385A", "#5B6C8F"];
-export const lineColor = (i: number) => LINE_COLORS[i % LINE_COLORS.length];
+/** Design library tones, ordered so neighbours on a route are easy to tell apart. */
+export const STOP_TONES = ["teal", "orange", "blue", "pink", "amber", "purple", "green", "rose", "cyan", "indigo", "lime", "fuchsia"];
+export const stopTone = (stop: Stop, index: number) => stop.tone ?? STOP_TONES[index % STOP_TONES.length];
+/** The first tone no other stop in the list uses. */
+export const freeTone = (stops: Stop[]) => {
+  const used = new Set(stops.map(stopTone));
+  return STOP_TONES.find((t) => !used.has(t)) ?? STOP_TONES[stops.length % STOP_TONES.length];
+};
+/** One tone per category, the same on every screen. */
+const CATEGORY_TONES: Record<string, string> = {
+  Accommodation: "indigo", Food: "orange", Transport: "blue", Activities: "pink", Shopping: "purple", Other: "yellow",
+  "Travel between stops": "cyan",
+};
+export function categoryTone(name: string): string {
+  if (CATEGORY_TONES[name]) return CATEGORY_TONES[name];
+  const spare = ["emerald", "rose", "lime", "fuchsia", "amber", "teal"];
+  return spare[[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % spare.length];
+}
 export const CATEGORY_IDEAS = ["Accommodation", "Food", "Transport", "Activities", "Shopping"];
 
 export const newStop = (s: Partial<Stop>): Stop => ({
@@ -164,6 +180,20 @@ export const newTrip = (t: Partial<Trip>): Trip => ({
   id: uid(), name: "", description: "", startDate: "", endDate: "", budget: 0, currency: "EUR",
   stops: [], returnCost: 0, expenses: [], updatedAt: Date.now(), ...t,
 });
+
+export function duplicateTrip(trip: Trip): Trip {
+  const copy = (s: Stop): Stop => ({
+    ...s, id: uid(), categories: s.categories.map((c) => ({ ...c, id: uid() })), children: s.children.map(copy),
+  });
+  return newTrip({ ...trip, id: uid(), name: `${trip.name} (copy)`, stops: trip.stops.map(copy), expenses: [], updatedAt: Date.now() });
+}
+
+/** How far into the trip a day is, 0 to 100. */
+export function daysGone(trip: Trip, now = today()): number {
+  if (!trip.startDate || !trip.endDate || now < trip.startDate) return 0;
+  const days = nights(trip.startDate, trip.endDate) + 1;
+  return Math.min(100, Math.round(((nights(trip.startDate, now) + 1) / days) * 100));
+}
 
 export function exampleTrip(): Trip {
   const year = new Date().getFullYear() + 1;

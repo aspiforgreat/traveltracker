@@ -1,10 +1,10 @@
-import { Fragment, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import type { Stop } from "../shared/types";
 import { MoveMoneyDialog, StopDialog } from "./dialogs";
 import * as m from "./model";
 import { RouteBar } from "./RouteBar";
-import { Icon, MoneyInput } from "./ui";
 import { notify } from "./store";
+import { Icon, Menu, MoneyInput, Roll, ScrubField, useGlassEvent } from "./ui";
 
 interface Props {
   stops: Stop[];
@@ -20,109 +20,138 @@ interface Props {
   spent?: Map<string, number>;
 }
 
+export const StopIcon = ({ name, tone }: { name: string; tone: string }) => (
+  <span className="lg-appicon" data-tone={tone} aria-hidden="true">{m.flag(name) || name.trim().charAt(0).toUpperCase()}</span>
+);
+
 export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturnCost, onGoal, onChange, spent }: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Stop>();
   const [moving, setMoving] = useState<{ from?: string; to?: string }>();
   const [dragged, setDragged] = useState<string>();
+  const list = useRef<HTMLUListElement>(null);
   const $ = (n: number) => m.money(n, currency);
 
   const travel = m.legTotal(stops) + (returnCost ?? 0);
   const allocated = m.stopTotal(stops);
   const left = goal - allocated - travel;
+  const used = goal > 0 ? Math.round(((allocated + travel) / goal) * 100) : 0;
   const patch = (id: string, change: Partial<Stop>) => onChange(stops.map((s) => (s.id === id ? { ...s, ...change } : s)));
+
+  useGlassEvent<{ from: number; to: number }>(list, "sort", (e) => {
+    e.preventDefault(); // React moves the row, not the library
+    const next = stops.map((s, i) => ({ ...s, tone: m.stopTone(s, i) }));
+    next.splice(e.detail.to, 0, ...next.splice(e.detail.from, 1));
+    onChange(next, `${stops[e.detail.from].name} moved`);
+  });
 
   const fit = () => {
     const next = m.fitToGoal(stops, goal, travel);
     if (next) onChange(next, "Stops now fit the goal");
     else notify("Travel already uses the whole goal. Raise the goal or lower a travel cost first.");
   };
-  const move = (i: number, by: number) => {
-    const next = [...stops];
-    [next[i], next[i + by]] = [next[i + by], next[i]];
-    onChange(next);
-  };
-  const leg = (stop: Stop, i: number) =>
-    i ? `${stops[i - 1].name} to ${stop.name}` : `Getting to ${stop.name}`;
+  const leg = (stop: Stop, i: number) => (i ? `${stops[i - 1].name} to ${stop.name}` : `Getting to ${stop.name}`);
 
   return (
     <>
-      <dl className="ledger">
-        <div><dt>Goal</dt><dd><MoneyInput value={goal} currency={currency} label="Budget goal" onSave={onGoal} /></dd></div>
-        <div><dt>Stops</dt><dd>{$(allocated)}</dd></div>
-        <div><dt>Travel</dt><dd>{$(travel)}</dd></div>
-        <div className={left < 0 ? "over" : "left"}><dt>{left < 0 ? "Over by" : "Left"}</dt><dd>{$(Math.abs(left))}</dd></div>
-      </dl>
-
-      <RouteBar
-        currency={currency}
-        segments={stops.map((s, i) => ({ id: s.id, name: s.name, value: s.amount, color: m.lineColor(i) }))}
-        fixed={{ name: "Travel", value: travel }}
-        spare={left}
-        over={-left}
-        onChange={(v) => onChange(stops.map((s, i) => ({ ...s, amount: v[i] })))}
-      />
-
-      {stops.length > 0 && (
-        <div className="row tools">
-          <button onClick={fit} disabled={left === 0 || goal <= 0}>Fit stops to goal</button>
-          {stops.length > 1 && <button onClick={() => setMoving({})}>Move money</button>}
+      <section className="lg-card summary" aria-label="Budget">
+        <div className="summary-main">
+          <div>
+            <span className="lg-label">{left < 0 ? "Over the goal by" : "Left to plan"}</span>
+            <Roll className="big" value={$(Math.abs(left))} />
+          </div>
+          <div className="lg-tank" data-tone={left < 0 ? "rose" : undefined} data-value={Math.min(used, 100)} aria-label="Share of the goal planned">
+            <span>{used}%</span>
+          </div>
         </div>
-      )}
+        <div className="summary-facts">
+          <ScrubField label="Goal" value={goal} onSave={onGoal} />
+          <div><span className="lg-label">Stops</span><Roll value={$(allocated)} /></div>
+          <div><span className="lg-label">Travel</span><Roll value={$(travel)} /></div>
+        </div>
+        <RouteBar
+          currency={currency}
+          segments={stops.map((s, i) => ({ id: s.id, name: s.name, value: s.amount, tone: m.stopTone(s, i) }))}
+          fixed={{ name: "Travel", value: travel }}
+          spare={left}
+          onChange={(v) => onChange(stops.map((s, i) => ({ ...s, amount: v[i] })))}
+        />
+        {stops.length > 0 && (
+          <div className="lg-row">
+            <button type="button" className="lg-button" onClick={fit} disabled={left === 0 || goal <= 0}><Icon name="fit" /> Fit stops to goal</button>
+            {stops.length > 1 && <button type="button" className="lg-button" onClick={() => setMoving({})}><Icon name="move" /> Move money</button>}
+            {left < 0 && <span className="lg-status is-bad">{$(-left)} over the goal</span>}
+            {left === 0 && goal > 0 && <span className="lg-status is-ok">Exactly on the goal</span>}
+          </div>
+        )}
+      </section>
 
-      <ol className="route">
-        {stops.map((stop, i) => {
-          const n = m.nights(stop.startDate, stop.endDate);
-          const used = spent?.get(stop.id) ?? 0;
-          return (
-            <Fragment key={stop.id}>
-              <li className={`leg${i ? "" : " first"}`}>
-                <span>{leg(stop, i)}</span>
-                <MoneyInput value={stop.arrivalCost} currency={currency} label={`Travel cost, ${leg(stop, i)}`} onSave={(arrivalCost) => patch(stop.id, { arrivalCost })} />
-              </li>
-              <li
-                className={`stop${dragged && dragged !== stop.id ? " droppable" : ""}`}
-                style={{ "--line": m.lineColor(i) } as React.CSSProperties}
+      <div className="section-head">
+        <h2>Stops</h2>
+        <button type="button" className="lg-button is-primary lg-touch" onClick={() => setAdding(true)}><Icon name="plus" /> Add a stop</button>
+      </div>
+
+      {!stops.length && <p className="lead">Add the first place you'll stay and what you want to spend there.</p>}
+      {stops.length > 0 && (
+        <ul className="lg-list lg-sortable route" ref={list}>
+          {stops.map((stop, i) => {
+            const n = m.nights(stop.startDate, stop.endDate);
+            const gone = spent?.get(stop.id) ?? 0;
+            const tone = m.stopTone(stop, i);
+            return (
+              <li key={stop.id} data-tone={tone} className={dragged && dragged !== stop.id ? "can-drop" : undefined} style={{ "--line": "var(--tone)" } as CSSProperties}
                 onDragOver={(e) => dragged && e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); if (dragged && dragged !== stop.id) setMoving({ from: dragged, to: stop.id }); setDragged(undefined); }}
-              >
-                <a className="stop-main" href={`${base}/${stop.id}`} draggable
-                  onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragged(stop.id); }}
-                  onDragEnd={() => setDragged(undefined)}>
-                  <strong>{m.flag(stop.name)} {stop.name}</strong>
-                  <span className="sub">
-                    {stop.startDate && <span>{m.formatRange(stop.startDate, stop.endDate)}</span>}
-                    {n > 0 && <span>{n} {n === 1 ? "night" : "nights"}, {$(Math.round(stop.amount / n))} a night</span>}
-                    {used > 0 && <span className={used > stop.amount ? "bad" : ""}>{$(m.cents(used))} spent</span>}
-                    {!stop.startDate && !used && <span>Split this budget</span>}
-                  </span>
-                </a>
-                <MoneyInput value={stop.amount} currency={currency} label={`Budget for ${stop.name}`} onSave={(amount) => patch(stop.id, { amount })} />
-                <div className="stop-tools">
-                  <button className="icon" aria-label={`Move ${stop.name} earlier`} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="up" /></button>
-                  <button className="icon" aria-label={`Move ${stop.name} later`} disabled={i === stops.length - 1} onClick={() => move(i, 1)}><Icon name="down" /></button>
-                  <button className="icon" aria-label={`Edit ${stop.name}`} onClick={() => setEditing(stop)}><Icon name="edit" /></button>
-                  <button className="icon" aria-label={`Delete ${stop.name}`} onClick={() => onChange(stops.filter((s) => s.id !== stop.id), `${stop.name} deleted`)}><Icon name="trash" /></button>
+                onDrop={(e) => { e.preventDefault(); if (dragged && dragged !== stop.id) setMoving({ from: dragged, to: stop.id }); setDragged(undefined); }}>
+                <div className="leg">
+                  <Icon name="travel" />
+                  <span>{leg(stop, i)}</span>
+                  <MoneyInput value={stop.arrivalCost} currency={currency} label={`Travel cost, ${leg(stop, i)}`} onSave={(arrivalCost) => patch(stop.id, { arrivalCost })} />
+                </div>
+                <div className="stop">
+                  <StopIcon name={stop.name} tone={tone} />
+                  <a className="stop-name" href={`${base}/${stop.id}`} draggable
+                    onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragged(stop.id); }}
+                    onDragEnd={() => setDragged(undefined)}>
+                    <b>{stop.name}</b>
+                    <span className="facts">
+                      {stop.startDate && <span>{m.formatRange(stop.startDate, stop.endDate)}</span>}
+                      {n > 0 && <span>{n} {n === 1 ? "night" : "nights"}, {$(Math.round(stop.amount / n))} a night</span>}
+                      {gone > 0 && <span className={gone > stop.amount ? "is-over" : ""}>{$(m.cents(gone))} spent</span>}
+                      {!stop.startDate && !gone && <span>Split this budget</span>}
+                    </span>
+                  </a>
+                  <MoneyInput value={stop.amount} currency={currency} label={`Budget for ${stop.name}`} onSave={(amount) => patch(stop.id, { amount })} />
+                  <Menu label={`More for ${stop.name}`}>
+                    <a href={`${base}/${stop.id}`}><Icon name="split" /> Split budget</a>
+                    <button type="button" onClick={() => setEditing(stop)}><Icon name="edit" /> Edit stop</button>
+                    {stops.length > 1 && <button type="button" onClick={() => setMoving({ from: stop.id })}><Icon name="move" /> Move money</button>}
+                    <hr />
+                    <button type="button" className="is-danger" onClick={() => onChange(stops.filter((s) => s.id !== stop.id), `${stop.name} deleted`)}><Icon name="trash" /> Delete stop</button>
+                  </Menu>
+                  <button type="button" data-grip="" aria-label={`Reorder ${stop.name}. Hold Alt and press an arrow key.`} />
                 </div>
               </li>
-            </Fragment>
-          );
-        })}
-        {stops.length > 0 && onReturnCost && (
-          <li className="leg last">
-            <span>Getting home</span>
-            <MoneyInput value={returnCost ?? 0} currency={currency} label="Travel cost, getting home" onSave={onReturnCost} />
-          </li>
-        )}
-      </ol>
-
-      {!stops.length && <p className="empty">No stops yet. Add the first place you'll stay and what you want to spend there.</p>}
-      <button className="primary add" onClick={() => setAdding(true)}><Icon name="plus" /> Add a stop</button>
+            );
+          })}
+          {onReturnCost && (
+            <li data-fixed="" className="way-home">
+              <div className="leg">
+                <Icon name="home" />
+                <span>Getting home</span>
+                <MoneyInput value={returnCost ?? 0} currency={currency} label="Travel cost, getting home" onSave={onReturnCost} />
+              </div>
+            </li>
+          )}
+        </ul>
+      )}
 
       {(adding || editing) && (
-        <StopDialog stop={editing} bounds={bounds} spare={left} currency={currency}
+        <StopDialog stop={editing} tone={editing ? m.stopTone(editing, stops.indexOf(editing)) : m.freeTone(stops)} bounds={bounds} spare={left} currency={currency}
           onClose={() => { setAdding(false); setEditing(undefined); }}
-          onSave={(s) => onChange(editing ? stops.map((x) => (x.id === s.id ? s : x)) : m.insertStop(stops, s))} />
+          onSave={(s) => {
+            const toned = stops.map((x, i) => ({ ...x, tone: m.stopTone(x, i) }));
+            onChange(editing ? toned.map((x) => (x.id === s.id ? s : x)) : m.insertStop(toned, s));
+          }} />
       )}
       {moving && (
         <MoveMoneyDialog stops={stops} {...moving} currency={currency} onClose={() => setMoving(undefined)}

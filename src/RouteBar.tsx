@@ -1,20 +1,20 @@
 import { useRef, useState } from "react";
 import { money } from "./model";
 
-export interface Segment { id: string; name: string; value: number; color: string }
+export interface Segment { id: string; name: string; value: number; tone: string }
 
 /**
- * The budget drawn as a line on a transit map: one coloured stretch per item,
- * as long as its share of the money, with a station between each pair. Dragging
- * a station moves money from one neighbour to the other, so the total holds.
+ * The budget as a line on a transit map: one stretch per item, as long as its
+ * share of the money, with a knob between each pair. Dragging a knob moves
+ * money from one neighbour to the other, so the total holds. Built from the
+ * design library's tokens, which has no component for it.
  */
-export function RouteBar({ segments, fixed, spare, over = 0, currency, onChange }: {
+export function RouteBar({ segments, fixed, spare, currency, onChange }: {
   segments: Segment[];
   /** Money that can't be dragged, such as travel. */
   fixed?: { name: string; value: number };
-  /** Unallocated money after the last item; dragging the last station uses it. */
+  /** Unallocated money after the last item; dragging the last knob uses it. */
   spare?: number;
-  over?: number;
   currency: string;
   onChange: (values: number[]) => void;
 }) {
@@ -37,24 +37,25 @@ export function RouteBar({ segments, fixed, spare, over = 0, currency, onChange 
   const step = Math.max(1, Math.round(total / 100));
 
   let at = pct(fixed?.value ?? 0);
-  const stations = values.slice(0, -1).map((v) => (at += pct(v)));
+  const knobs = values.slice(0, -1).map((v) => (at += pct(v)));
 
   return (
     <div className="routebar">
       <div className="routebar-track" ref={track}>
         {fixed && fixed.value > 0 && (
-          <div className="seg seg-travel" style={{ width: `${pct(fixed.value)}%` }} title={`${fixed.name}: ${money(fixed.value, currency)}`} />
+          <div className="seg is-travel" style={{ width: `${pct(fixed.value)}%` }} title={`${fixed.name}: ${money(fixed.value, currency)}`} />
         )}
         {segments.map((s, i) => (
-          <div key={s.id} className="seg" style={{ width: `${pct(values[i])}%`, background: s.color }} title={`${s.name}: ${money(values[i], currency)}`}>
+          <div key={s.id} className="seg" data-tone={s.tone} style={{ width: `${pct(values[i])}%` }} title={`${s.name}: ${money(values[i], currency)}`}>
             <span>{s.name}</span>
           </div>
         ))}
-        {hasSpare && <div className="seg seg-spare" style={{ width: `${pct(values.at(-1)!)}%` }} title={`Left: ${money(values.at(-1)!, currency)}`} />}
-        {stations.map((x, i) => (
+        {hasSpare && <div className="seg is-spare" style={{ width: `${pct(values.at(-1)!)}%` }} title={`Left: ${money(values.at(-1)!, currency)}`} />}
+        {knobs.map((x, i) => (
           <button
             key={i}
-            className="station"
+            type="button"
+            className="knob"
             style={{ left: `${x}%` }}
             role="slider"
             aria-label={`Move money between ${nameOf(i)} and ${nameOf(i + 1)}`}
@@ -69,6 +70,7 @@ export function RouteBar({ segments, fixed, spare, over = 0, currency, onChange 
               const width = track.current!.offsetWidth;
               const el = e.currentTarget;
               el.setPointerCapture(e.pointerId);
+              window.LiquidGlass?.sound.pop();
               const move = (ev: PointerEvent) => {
                 live.current = shift(from, i, ((ev.clientX - startX) / width) * total);
                 setDrag(live.current);
@@ -77,7 +79,7 @@ export function RouteBar({ segments, fixed, spare, over = 0, currency, onChange 
                 el.removeEventListener("pointermove", move);
                 el.removeEventListener("pointerup", end);
                 el.removeEventListener("pointercancel", end);
-                if (ev.type === "pointerup" && live.current && live.current.some((v, j) => v !== from[j])) finish(live.current);
+                if (ev.type === "pointerup" && live.current?.some((v, j) => v !== from[j])) finish(live.current);
                 live.current = null;
                 setDrag(null);
               };
@@ -94,15 +96,12 @@ export function RouteBar({ segments, fixed, spare, over = 0, currency, onChange 
           />
         ))}
       </div>
-      <p className="routebar-note" aria-live="off">
-        {drag
-          ? segments.map((s, i) => (drag[i] !== base[i] ? `${s.name} ${money(drag[i], currency)}` : "")).filter(Boolean).join(",  ") || "Drag to move money"
-          : over > 0
-            ? `${money(over, currency)} over. Lower a stop, or fit them all to the goal.`
-            : stations.length
-              ? "Drag a circle to move money between neighbours."
-              : ""}
-      </p>
+      {knobs.length > 0 && (
+        <p className="lg-hint lg-num">
+          {(drag && segments.map((s, i) => (drag[i] !== base[i] ? `${s.name} ${money(drag[i], currency)}` : "")).filter(Boolean).join(", "))
+            || "Drag a knob to move money between neighbours."}
+        </p>
+      )}
     </div>
   );
 }

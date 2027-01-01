@@ -1,0 +1,183 @@
+import type { Category, Stop, Trip } from "../shared/types";
+
+export const uid = () => crypto.randomUUID();
+export const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+/** Split a whole amount by weight so that the parts always add up exactly. */
+export function distribute(total: number, weights: number[]): number[] {
+  const whole = Math.max(0, Math.round(total));
+  const all = sum(weights);
+  if (!weights.length) return [];
+  const exact = weights.map((w) => (all > 0 ? (w / all) * whole : whole / weights.length));
+  const parts = exact.map(Math.floor);
+  const byRemainder = exact.map((x, i) => ({ i, r: x - Math.floor(x) })).sort((a, b) => b.r - a.r);
+  let left = whole - sum(parts);
+  for (const { i } of byRemainder) {
+    if (left-- <= 0) break;
+    parts[i]++;
+  }
+  return parts;
+}
+
+export const legTotal = (stops: Stop[]) => sum(stops.map((s) => s.arrivalCost));
+export const stopTotal = (stops: Stop[]) => sum(stops.map((s) => s.amount));
+
+/** Scale stops so that, with travel, they use the goal exactly. Null if travel leaves nothing. */
+export function fitToGoal(stops: Stop[], goal: number, travel: number): Stop[] | null {
+  const available = Math.round(goal - travel);
+  if (available <= 0 || !stops.length) return null;
+  const amounts = distribute(available, stops.map((s) => s.amount));
+  return stops.map((s, i) => ({ ...s, amount: amounts[i] }));
+}
+
+export const categoryAmounts = (stop: Stop) =>
+  distribute(stop.amount, stop.categories.map((c) => c.share));
+
+/** Give one category a new amount; the others absorb the change in proportion. */
+export function setCategoryAmount(stop: Stop, index: number, amount: number): Category[] {
+  if (stop.amount <= 0 || stop.categories.length < 2) return stop.categories;
+  const share = Math.min(1, Math.max(0, amount / stop.amount));
+  const others = 1 - stop.categories[index].share;
+  return stop.categories.map((c, i) => ({
+    ...c,
+    share:
+      i === index
+        ? share
+        : others > 0
+          ? (c.share / others) * (1 - share)
+          : (1 - share) / (stop.categories.length - 1),
+  }));
+}
+
+export function addCategory(categories: Category[], name: string): Category[] {
+  const share = 1 / (categories.length + 1);
+  return [...categories.map((c) => ({ ...c, share: c.share * (1 - share) })), { id: uid(), name, share }];
+}
+
+export function removeCategory(categories: Category[], id: string): Category[] {
+  const rest = categories.filter((c) => c.id !== id);
+  const total = sum(rest.map((c) => c.share));
+  return rest.map((c) => ({ ...c, share: total > 0 ? c.share / total : 1 / rest.length }));
+}
+
+export const TRAVEL = "Travel between stops";
+export const UNSORTED = "Not split yet";
+
+/** Planned money per category over a whole trip, counting every amount once. */
+export function plannedByCategory(stops: Stop[], returnCost = 0): Map<string, number> {
+  const out = new Map<string, number>();
+  const add = (name: string, n: number) => n > 0 && out.set(name, (out.get(name) ?? 0) + n);
+  const visit = (stop: Stop) => {
+    if (stop.split === "stops" && stop.children.length) {
+      add(TRAVEL, legTotal(stop.children));
+      stop.children.forEach(visit);
+      add(UNSORTED, stop.amount - stopTotal(stop.children) - legTotal(stop.children));
+    } else if (stop.split === "categories" && stop.categories.length) {
+      const amounts = categoryAmounts(stop);
+      stop.categories.forEach((c, i) => add(c.name, amounts[i]));
+    } else add(UNSORTED, stop.amount);
+  };
+  stops.forEach(visit);
+  add(TRAVEL, legTotal(stops) + returnCost);
+  // Real categories first, the catch-alls last.
+  const rank = (name: string) => (name === UNSORTED ? 2 : name === TRAVEL ? 1 : 0);
+  return new Map([...out].sort(([a], [b]) => rank(a) - rank(b)));
+}
+
+export function findStop(stops: Stop[], path: string[]): Stop | undefined {
+  const stop = stops.find((s) => s.id === path[0]);
+  return stop && path.length > 1 ? findStop(stop.children, path.slice(1)) : stop;
+}
+
+/** Apply a change to the list of stops at a path ([] is the trip itself). */
+export function editStops(stops: Stop[], path: string[], fn: (stops: Stop[]) => Stop[]): Stop[] {
+  if (!path.length) return fn(stops);
+  return stops.map((s) => (s.id === path[0] ? { ...s, children: editStops(s.children, path.slice(1), fn) } : s));
+}
+
+export const editStop = (stops: Stop[], path: string[], fn: (stop: Stop) => Stop) =>
+  editStops(stops, path.slice(0, -1), (list) => list.map((s) => (s.id === path.at(-1) ? fn(s) : s)));
+
+/** Place a new stop by date, or at the end when dates don't say. */
+export function insertStop(stops: Stop[], stop: Stop): Stop[] {
+  const at = stop.startDate ? stops.findIndex((s) => s.startDate > stop.startDate) : -1;
+  return at < 0 ? [...stops, stop] : stops.toSpliced(at, 0, stop);
+}
+
+const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+export const nights = (start: string, end: string) => (start && end ? Math.max(0, day(end) - day(start)) : 0);
+
+const dateFormat = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options });
+const short = dateFormat({ day: "numeric", month: "short" });
+const long = dateFormat({ day: "numeric", month: "short", year: "numeric" });
+export const formatDay = (iso: string) => (iso ? short.format(new Date(`${iso}T00:00:00Z`)) : "");
+export function formatRange(start: string, end: string, withYear = false): string {
+  if (!start || !end) return formatDay(start || end);
+  const f = withYear ? long : short;
+  return f.formatRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`));
+}
+export function today(): string {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+export const CURRENCIES = ["EUR", "USD", "GBP", "TND", "CHF", "JPY", "AUD", "CAD", "CNY", "INR", "KRW", "MAD", "MXN", "NOK", "PLN", "SEK", "THB", "TRY", "VND", "ZAR"];
+export function money(n: number, currency: string): string {
+  const cents = !Number.isInteger(n);
+  return new Intl.NumberFormat("en-GB", {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+    minimumFractionDigits: cents ? 2 : 0,
+    maximumFractionDigits: cents ? 2 : 0,
+  }).format(n);
+}
+/** Keep sums of decimals such as 0.1 + 0.2 tidy. */
+export const cents = (n: number) => Math.round(n * 100) / 100;
+
+const regions = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+const FLAGS = new Map<string, string>();
+for (let a = 65; a <= 90; a++)
+  for (let b = 65; b <= 90; b++) {
+    const code = String.fromCharCode(a, b);
+    const name = regions.of(code)?.toLowerCase();
+    if (name && !FLAGS.has(name)) FLAGS.set(name, String.fromCodePoint(a + 127397, b + 127397));
+  }
+for (const [alias, name] of [["usa", "united states"], ["uk", "united kingdom"], ["turkey", "türkiye"], ["czech republic", "czechia"]])
+  if (FLAGS.has(name)) FLAGS.set(alias, FLAGS.get(name)!);
+/** A flag when the name is a country, or ends in one: "Kyoto, Japan". */
+export const flag = (name: string) => {
+  const n = name.trim().toLowerCase();
+  return FLAGS.get(n) ?? FLAGS.get(n.split(",").at(-1)!.trim()) ?? "";
+};
+
+export const LINE_COLORS = ["#0E7C7B", "#E4572E", "#3D5A98", "#D99A00", "#8C3B76", "#4B8B3B", "#C2385A", "#5B6C8F"];
+export const lineColor = (i: number) => LINE_COLORS[i % LINE_COLORS.length];
+export const CATEGORY_IDEAS = ["Accommodation", "Food", "Transport", "Activities", "Shopping"];
+
+export const newStop = (s: Partial<Stop>): Stop => ({
+  id: uid(), name: "", amount: 0, startDate: "", endDate: "", arrivalCost: 0,
+  split: "categories", categories: [], children: [], ...s,
+});
+export const newTrip = (t: Partial<Trip>): Trip => ({
+  id: uid(), name: "", description: "", startDate: "", endDate: "", budget: 0, currency: "EUR",
+  stops: [], returnCost: 0, expenses: [], updatedAt: Date.now(), ...t,
+});
+
+export function exampleTrip(): Trip {
+  const year = new Date().getFullYear() + 1;
+  const cats = (...shares: [string, number][]) => shares.map(([name, share]) => ({ id: uid(), name, share }));
+  return newTrip({
+    name: "Example: two weeks in Japan",
+    description: "Change anything here, or delete it when you're done.",
+    startDate: `${year}-04-03`, endDate: `${year}-04-17`, budget: 3200, returnCost: 380,
+    stops: [
+      newStop({ name: "Tokyo", amount: 820, arrivalCost: 410, startDate: `${year}-04-03`, endDate: `${year}-04-08`,
+        categories: cats(["Accommodation", 0.5], ["Food", 0.3], ["Activities", 0.2]) }),
+      newStop({ name: "Kyoto", amount: 640, arrivalCost: 85, startDate: `${year}-04-08`, endDate: `${year}-04-12`,
+        categories: cats(["Accommodation", 0.55], ["Food", 0.25], ["Transport", 0.2]) }),
+      newStop({ name: "Osaka", amount: 480, arrivalCost: 10, startDate: `${year}-04-12`, endDate: `${year}-04-17` }),
+    ],
+  });
+}

@@ -1,11 +1,59 @@
 # Travel budget
 
-Plan what a trip costs stop by stop, then track what you actually spend.
+Plan what a trip costs stop by stop, then track what you actually spend. It works on a computer and a phone, needs no account, and keeps working offline.
 
-- **Plan:** a budget goal, stops in order, and the travel cost of each leg. Drag the knobs on the route bar or the grips in the list, or fit every stop to the goal at once.
-- **Split:** break a stop down by category, or into smaller stops with their own legs.
-- **Spending:** log expenses by stop and category, in any currency, and compare them with the plan. Filter by category, day or text.
-- **Any device:** edits save on the device first and then sync. There is no login; Settings gives a private link (and QR code) that opens the same trips elsewhere.
+**Try it: https://traveltracker-ten.vercel.app** (choose "Try an example" to start with a filled-in trip).
+
+![The plan for an example trip: money left, a route bar and the list of stops](docs/screenshots/plan.png)
+
+| Spending | Splitting a stop | Phone | Phone, dark |
+| --- | --- | --- | --- |
+| ![Expenses by day, with filters](docs/screenshots/spending.png) | ![A stop's budget split by category](docs/screenshots/split.png) | ![The plan on a phone](docs/screenshots/phone-light.png) | ![Stops on a phone in the dark theme](docs/screenshots/phone-dark.png) |
+
+## What you can do
+
+**Plan**
+
+- Set a budget goal and add stops in order, with dates and the travel cost of each leg, including the way home.
+- Drag the knobs on the route bar to shift money between neighbours, or fit every stop to the goal at once.
+- Move money between two stops by dragging one onto the other, or from a stop's menu.
+- Reorder stops with the ≡ handle.
+- Split a stop by category, or into smaller stops with their own legs.
+- Duplicate a trip's plan to start the next one.
+
+**Spend**
+
+- Log expenses by stop and category, in any currency.
+- Compare spending with the plan by stop and by category, and see what is left per day.
+- Filter by category, day or text, and export the expenses as a spreadsheet (CSV).
+
+**Also**
+
+- Search trips, stops and actions with Ctrl+K or ⌘K.
+- Light and dark themes, accent colors and optional sounds.
+- Download a backup of everything, and restore it later.
+- Undo for deletions and bigger changes.
+
+## Using it on several devices
+
+Edits are saved on the device first and then synced.
+
+1. Open **Settings** and copy your private link, or show its QR code.
+2. On the other device, open the link, or paste it into **Settings** (the only way in an app on the home screen).
+
+The two devices' trips are combined, and both use the same link from then on. A device picks up changes when you open it or switch back to it. Expenses are merged one by one. If the *plan* of the same trip is changed on two devices before they sync, the later change wins.
+
+**The link is the key.** Anyone who has it can see and change your trips, so don't post it. If you lose it and the browser's data is cleared, only a downloaded backup can bring your trips back.
+
+To install on an iPhone, open the site in Safari, then Share > Add to Home Screen.
+
+## Where the data lives
+
+- On your device, in the browser's storage.
+- Online, as one JSON file per set of trips in a private Vercel Blob store, named by a hash of the link's random key. It is not end-to-end encrypted.
+- Exchange rates come from [Exchange Rate API](https://www.exchangerate-api.com); only the currency code is sent.
+
+No trips or keys are stored in this repository.
 
 ## Development
 
@@ -16,10 +64,18 @@ npm test
 npm run build
 ```
 
-To run the sync function locally, use `vercel dev` after `vercel link` and `vercel env pull`.
+To run the sync function locally, use `vercel dev` after `vercel link` and `vercel env pull`. To host your own copy, import the repository into Vercel and connect a private Blob store.
 
 ## How it's built
 
-The interface is [Liquid Glass](https://github.com/aspiforgreat/liquid-glass), loaded live from its `/v1/` address, so changes to the design library show up here by themselves. `src/styles.css` holds layout only, plus two parts the library has no component for: the route bar and the plan-against-spending bars. Change the look in the library, not here.
+Vite, React and TypeScript, plus one Vercel Function.
 
-Vite and React, plus one Vercel Function, `api/sync.ts`. Each set of trips is one JSON file in a private Vercel Blob store, named by the hash of its random key. When two devices have both changed, the newest version of each trip wins and expenses are merged one by one (`shared/merge.ts`).
+| Path | What's there |
+| --- | --- |
+| `src/` | The app |
+| `shared/` | Data types and the merge rules, used by both app and server |
+| `api/sync.ts` | Reads, merges and saves one set of trips |
+| `public/sw.js` | Keeps the app opening without a connection |
+| `tests/` | Unit tests for the money maths and merging |
+
+The interface is [Liquid Glass](https://github.com/aspiforgreat/liquid-glass), loaded live from its `/v1/` address, so changes to the design library show up here by themselves. `src/styles.css` holds layout only, plus two parts the library has no component for: the route bar and the plan-against-spending bars. Change the look in the library, not here.

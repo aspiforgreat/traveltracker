@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDoc, mergeDocs } from "../shared/merge";
+import { isDoc, mergeDocs, samePlan } from "../shared/merge";
 import type { Doc, Expense } from "../shared/types";
 import * as m from "../src/model";
 
@@ -88,6 +88,17 @@ describe("merging devices", () => {
     for (const merged of [mergeDocs(doc(phone), doc(pc)), mergeDocs(doc(pc), doc(phone))]) {
       expect(merged.trips[0].name).toBe("New");
       expect(merged.trips[0].expenses.map((e) => e.id).sort()).toEqual(["x", "y"]);
+    }
+  });
+  it("keeps a newer plan when a stale device only added an expense", () => {
+    const base = m.newTrip({ id: "t", name: "Old", updatedAt: 1 });
+    const phone = { ...base, expenses: [expense({ id: "x" })] };
+    expect(samePlan(base, phone)).toBe(true);
+    const pc = { ...base, name: "New", updatedAt: 2 };
+    expect(samePlan(base, pc)).toBe(false);
+    for (const merged of [mergeDocs(doc(phone), doc(pc)), mergeDocs(doc(pc), doc(phone))]) {
+      expect(merged.trips[0].name).toBe("New");
+      expect(merged.trips[0].expenses).toHaveLength(1);
     }
   });
   it("does not bring deleted things back", () => {

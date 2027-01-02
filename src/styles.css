@@ -23,7 +23,13 @@ h2 { font: 650 17px/22px var(--font-lg-sans); letter-spacing: -0.012em; }
 .page-head { display: flex; align-items: center; gap: var(--lg-s3); }
 .page-head > div:not(.lg-menu) { flex: 1; min-width: 0; }
 .page-head p { margin-top: var(--lg-s1); color: var(--lg-ink-2); }
-.back { justify-self: start; margin-left: -14px; }
+.back { margin-left: -14px; }
+.stop-nav { display: flex; align-items: center; gap: var(--lg-s2); min-width: 0; }
+main.is-split > .stop-nav { grid-column: 1 / -1; }
+.stop-nav a { text-decoration: none; min-width: 0; }
+.stop-nav a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
+.stop-nav .next svg { rotate: 180deg; }
+@media (max-width: 640px) { .stop-nav a span { max-width: 9ch; } }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--lg-s3); min-height: var(--lg-control); margin-top: var(--lg-s2); }
 .facts { display: flex; flex-wrap: wrap; column-gap: var(--lg-s3); font: 400 13px/18px var(--font-lg-sans); color: var(--lg-ink-2); }
 .is-over { color: var(--lg-bad-text) !important; font-weight: 600; }

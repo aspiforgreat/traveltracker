@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode, type TouchEvent } from "react";
-import type { Trip } from "../shared/types";
+import type { Stop, Trip } from "../shared/types";
 import { Calendar } from "./Calendar";
 import { TripDialog } from "./dialogs";
 import * as m from "./model";
@@ -86,6 +86,26 @@ export function TripPage({ trip, path, pane, wide, adding, onAdding }: {
       <Calendar trip={trip} small />
     </section>
   );
+  // Up one level, and along to the stops before and after, staying on what is shown.
+  const parent = path.length > 1 ? m.findStop(trip.stops, path.slice(0, -1)) : undefined;
+  const level = parent?.children ?? trip.stops;
+  const at = level.findIndex((s) => s.id === path.at(-1));
+  const to = (id: string) => `#/${[pane, trip.id, ...path.slice(0, -1), id].join("/")}`;
+  const step = (other: Stop | undefined, name: "Previous" | "Next") =>
+    other && (
+      <a className={`lg-button is-small ${name.toLowerCase()}`} href={to(other.id)} aria-label={`${name} stop: ${other.name}`}>
+        {name === "Previous" && <Icon name="back" />}<span>{other.name}</span>{name === "Next" && <Icon name="back" />}
+      </a>
+    );
+  const nav = !!stop && (
+    <nav className="stop-nav" aria-label="Stops">
+      <a className="lg-button is-quiet back" href={`#/${[pane, trip.id, ...path.slice(0, -1)].join("/")}`}><Icon name="back" /> <span>{(parent ?? trip).name}</span></a>
+      <span className="lg-spacer" />
+      {step(level[at - 1], "Previous")}
+      {step(level[at + 1], "Next")}
+    </nav>
+  );
+
   const stops: ReactNode = path.length ? <StopPage key={path.join("/")} trip={trip} path={path} calendar={!wide && calendars} /> : (
     <>
       <Plan stops={trip.stops} goal={trip.budget} currency={trip.currency} bounds={trip} base={`#/trip/${trip.id}`}
@@ -101,6 +121,7 @@ export function TripPage({ trip, path, pane, wide, adding, onAdding }: {
   return (
     <main className={wide && pane !== "calendar" ? "is-split" : undefined} {...(wide ? {} : swipe)}>
       {head}
+      {nav}
       {pane === "calendar" ? <Calendar trip={trip} /> : wide ? (
         <>
           <div className="column">{stops}</div>

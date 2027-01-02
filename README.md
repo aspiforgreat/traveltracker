@@ -25,6 +25,7 @@ Plan what a trip costs stop by stop, then track what you actually spend. It work
 
 **Spend**
 
+- Inside a stop, the buttons at the top go to the stop before or after.
 - On a computer, stops are on the left and their expenses on the right. On a phone, swipe or use the bar at the bottom.
 - Travel costs from the plan count as spent, so you don't enter them twice.
 - Log expenses by stop and category, in any currency.

@@ -51,7 +51,6 @@ function Categories({ stop, currency, spent, onChange }: { stop: Stop; currency:
 export function StopPage({ trip, path, calendar }: { trip: Trip; path: string[]; calendar?: ReactNode }) {
   const stop = m.findStop(trip.stops, path);
   if (!stop) return <p className="lead">This stop was deleted. <a href={`#/trip/${trip.id}`}>Back to {trip.name}</a></p>;
-  const up = `#/trip/${[trip.id, ...path.slice(0, -1)].join("/")}`;
   const parent = path.length > 1 ? m.findStop(trip.stops, path.slice(0, -1)) : undefined;
   const siblings = parent?.children ?? trip.stops;
   const save = (next: Stop, message?: string) =>
@@ -69,7 +68,6 @@ export function StopPage({ trip, path, calendar }: { trip: Trip; path: string[];
 
   return (
     <>
-      <a className="lg-button is-quiet back" href={up}><Icon name="back" /> {(parent ?? trip).name}</a>
       <header className="page-head">
         <StopIcon name={stop.name} tone={m.stopTone(stop, siblings.indexOf(stop))} />
         <div>

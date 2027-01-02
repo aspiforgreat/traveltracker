@@ -5,6 +5,8 @@ h1, h2, h3, p { margin: 0; }
 a { color: inherit; }
 
 .backdrop { position: fixed; inset: 0; z-index: -1; }
+.map { position: fixed; z-index: -1; top: 50%; left: 50%; width: 200vw; height: 200vh; translate: -50% -50%; rotate: 90deg; opacity: 0.1; pointer-events: none; }
+.stop[draggable="true"] { cursor: grab; }
 main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lg-s4); max-width: 720px; margin: 0 auto;
   padding: calc(88px + env(safe-area-inset-top, 0px)) var(--lg-s4) calc(120px + env(safe-area-inset-bottom, 0px)); }
 .topbar { width: min(720px, calc(100vw - 24px)); }

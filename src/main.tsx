@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { Trip } from "../shared/types";
 import "./styles.css";
 import { SettingsDialog, TripDialog } from "./dialogs";
+import { MapBackground } from "./MapBackground";
 import { formatRange } from "./model";
 import { StopPage } from "./StopPage";
 import { isCurrentKey, isKey, linkTo, start, useStore, type SyncState } from "./store";
@@ -106,6 +107,7 @@ function App() {
   return (
     <>
       <div className="backdrop lg-ambient" aria-hidden="true" />
+      <MapBackground />
       <header className="lg-bar lg-float at-top topbar">
         <a className="lg-name" href="#/">Travel budget</a>
         {focus && <div className="lg-segmented on-computer" role="group" aria-label="Main">

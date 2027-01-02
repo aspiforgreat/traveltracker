@@ -92,6 +92,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
         <button type="button" className="lg-button is-primary lg-touch" onClick={() => setAdding(true)}><Icon name="plus" /> Add a stop</button>
       </div>
 
+      {stops.length > 1 && <p className="lg-hint on-computer">Drag one stop onto another to move money between them.</p>}
       {!stops.length && <p className="lead">Add the first place you'll stay and what you want to spend there.</p>}
       {stops.length > 0 && (
         <ul className="lg-list lg-sortable route" ref={list}>
@@ -109,11 +110,13 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
                   <span>{leg(stop, i)}</span>
                   <MoneyInput value={stop.arrivalCost} currency={currency} label={`Travel cost, ${leg(stop, i)}`} onSave={(arrivalCost) => patch(stop.id, { arrivalCost })} />
                 </div>
-                <div className="stop">
+                <div className="stop" draggable={stops.length > 1}
+                  // Typing, menus and the reorder handle keep their own pointer.
+                  onPointerDown={(e) => { e.currentTarget.draggable = stops.length > 1 && !(e.target as Element).closest("input, button, .lg-menu"); }}
+                  onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", stop.name); setDragged(stop.id); }}
+                  onDragEnd={() => setDragged(undefined)}>
                   <StopIcon name={stop.name} tone={tone} />
-                  <a className="stop-name" href={`${base}/${stop.id}`} draggable
-                    onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDragged(stop.id); }}
-                    onDragEnd={() => setDragged(undefined)}>
+                  <a className="stop-name" href={`${base}/${stop.id}`}>
                     <b>{stop.name}</b>
                     <span className="facts">
                       {stop.startDate && <span>{m.formatRange(stop.startDate, stop.endDate)}</span>}

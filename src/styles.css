@@ -6,7 +6,6 @@ a { color: inherit; }
 
 .backdrop { position: fixed; inset: 0; z-index: -1; }
 .map { position: fixed; z-index: -1; top: 50%; left: 50%; width: 200vw; height: 200vh; translate: -50% -50%; rotate: 90deg; opacity: 0.1; pointer-events: none; }
-.stop[draggable="true"] { cursor: grab; }
 main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lg-s4); max-width: 720px; margin: 0 auto;
   padding: calc(88px + env(safe-area-inset-top, 0px)) var(--lg-s4) calc(120px + env(safe-area-inset-bottom, 0px)); }
 .topbar.lg-bar { width: min(720px, calc(100vw - 24px)); }
@@ -24,7 +23,13 @@ h2 { font: 650 17px/22px var(--font-lg-sans); letter-spacing: -0.012em; }
 .page-head { display: flex; align-items: center; gap: var(--lg-s3); }
 .page-head > div:not(.lg-menu) { flex: 1; min-width: 0; }
 .page-head p { margin-top: var(--lg-s1); color: var(--lg-ink-2); }
-.back { justify-self: start; margin-left: -14px; }
+.back { margin-left: -14px; }
+.stop-nav { display: flex; align-items: center; gap: var(--lg-s2); min-width: 0; }
+main.is-split > .stop-nav { grid-column: 1 / -1; }
+.stop-nav a { text-decoration: none; min-width: 0; }
+.stop-nav a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
+.stop-nav .next svg { rotate: 180deg; }
+@media (max-width: 640px) { .stop-nav a span { max-width: 9ch; } }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--lg-s3); min-height: var(--lg-control); margin-top: var(--lg-s2); }
 .facts { display: flex; flex-wrap: wrap; column-gap: var(--lg-s3); font: 400 13px/18px var(--font-lg-sans); color: var(--lg-ink-2); }
 .is-over { color: var(--lg-bad-text) !important; font-weight: 600; }
@@ -35,8 +40,6 @@ main.is-split { max-width: 1180px; grid-template-columns: minmax(0, 1.35fr) minm
 main.is-split > .page-head { grid-column: 1 / -1; }
 .side { position: sticky; top: 84px; max-height: calc(100vh - 180px); overflow-y: auto; overscroll-behavior: contain; padding: 0 2px var(--lg-s4); }
 .side .summary-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.corner { position: fixed; right: var(--lg-s4); bottom: var(--lg-s4); z-index: 20; display: grid; justify-items: end; gap: var(--lg-s2); }
-.corner-panel { width: min(440px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 180px)); overflow-y: auto; overscroll-behavior: contain; padding: var(--lg-s3); border-radius: var(--lg-r-panel); }
 @media (prefers-reduced-motion: no-preference) {
   .pane.from-right { animation: from-right 0.25s ease-out; }
   .pane.from-left { animation: from-left 0.25s ease-out; }
@@ -69,13 +72,12 @@ main:not(.is-split) { overflow-x: clip; }
 @media (pointer: coarse) { .cal-grip { width: 20px; } .cal-grip::before { inset: 6px 8px; } }
 .cal-pick { position: sticky; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--lg-s2); padding: var(--lg-s3); border-radius: var(--lg-r-panel); z-index: 3; }
 .cal-pick > span { flex: 1 1 140px; font-weight: 600; }
-.corner-panel .cal-pick { bottom: 0; }
+.side .cal-pick { bottom: 0; }
 
 .cal.is-small { gap: var(--lg-s2); }
 .cal-bar.is-aside { opacity: 0.45; }
-.travel-row { gap: var(--lg-s3); }
-.travel-row > svg { width: 15px; height: 15px; flex: none; color: var(--lg-mute); }
-.travel-row > span { flex: 1; min-width: 0; }
+.side > * { flex: none; }
+.category .gone { font: 400 13px/18px var(--font-lg-sans); color: var(--lg-ink-2); white-space: nowrap; }
 
 /* Range picker in a form */
 .range-ends { display: flex; align-items: center; gap: var(--lg-s3); }
@@ -139,7 +141,39 @@ main:not(.is-split) { overflow-x: clip; }
 .stop-name:hover b { text-decoration: underline; }
 .stop .amount { font-weight: 650; }
 .issues { display: flex; flex-wrap: wrap; gap: var(--lg-s2); padding: var(--lg-s2) 0 0 52px; }
-.can-drop { background: var(--lg-fill); }
+/* Carrying money from one stop to another */
+.stop.can-carry { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.route > li { transition: scale var(--lg-move) var(--lg-spring), background-color 0.18s, box-shadow 0.18s, opacity 0.18s; border-radius: var(--lg-r-card); }
+.route > li.is-source { opacity: 0.4; scale: 0.97; }
+.route > li.is-target { z-index: 2; scale: 1.025; background: color-mix(in srgb, var(--tone) 22%, var(--lg-canvas)); box-shadow: inset 0 0 0 2px var(--tone), 0 8px 24px color-mix(in srgb, var(--tone) 45%, transparent); }
+.route > li.is-target .stop > .lg-appicon { animation: beckon 0.7s ease-in-out infinite alternate; }
+.is-carrying, .is-carrying * { cursor: grabbing !important; }
+.carry { position: fixed; top: 0; left: 0; z-index: 100; pointer-events: none; }
+.carry-card { display: grid; grid-template-columns: auto auto; column-gap: var(--lg-s3); align-items: center; width: max-content; max-width: min(280px, 80vw); margin: 14px 0 0 14px; padding: var(--lg-s2) var(--lg-s3); border-radius: var(--lg-r-card); box-shadow: inset 4px 0 0 var(--tone), 0 10px 30px rgba(0, 0, 0, 0.22); rotate: -2.5deg; font: 400 13px/18px var(--font-lg-sans); animation: pick-up 0.18s ease-out; }
+.carry-card > .lg-appicon { grid-row: span 2; font: 700 17px/1 var(--font-lg-sans); }
+.carry-card b { font-weight: 650; }
+.carry.is-landing { z-index: 101; }
+.carry.is-landing .carry-card { animation: none; }
+.stop.can-carry > .lg-appicon { touch-action: none; transition: scale var(--lg-move) var(--lg-spring), box-shadow 0.18s; }
+.stop.can-carry > .lg-appicon:hover { scale: 1.1; box-shadow: 0 4px 12px color-mix(in srgb, var(--tone) 55%, transparent); }
+.stop.can-carry > .lg-appicon:active { scale: 0.9; }
+.drop-line { position: absolute; z-index: 3; left: 20px; right: var(--lg-s3); top: -3px; height: 6px; border-radius: var(--lg-r-pill); background: var(--lg-focus); box-shadow: 0 0 12px var(--lg-focus); animation: draw 0.18s ease-out; }
+.drop-line::before { content: ""; position: absolute; left: -4px; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: inherit; }
+.drop-line.is-end { top: auto; bottom: -3px; }
+@keyframes draw { from { scale: 0.2 1; opacity: 0; } }
+.carry.is-touch .carry-card { translate: -50% calc(-100% - 40px); margin: 0; }
+.moved { position: absolute; right: 100px; bottom: 30px; z-index: 3; padding: 4px 10px; border-radius: var(--lg-r-pill); background: var(--tone); color: color-mix(in oklab, var(--tone) 18%, black); font: 700 14px/20px var(--font-lg-sans); pointer-events: none; animation: float-up 1.6s ease-out forwards; }
+.route > li:has(.moved) .stop .amount { animation: landed 0.6s ease-out 2; }
+@keyframes beckon { to { scale: 1.18; rotate: -6deg; } }
+@keyframes pick-up { from { scale: 0.85; opacity: 0; } }
+@keyframes float-up { 0% { opacity: 0; translate: 0 10px; scale: 0.8; } 15% { opacity: 1; translate: 0 0; scale: 1.1; } 75% { opacity: 1; } 100% { opacity: 0; translate: 0 -28px; } }
+@keyframes landed { 40% { box-shadow: 0 0 0 4px var(--tone); } }
+@media (prefers-reduced-motion: reduce) {
+  .route > li { transition: none; }
+  .route > li.is-source, .route > li.is-target { scale: 1; }
+  .route > li.is-target .stop > .lg-appicon, .carry-card, .drop-line, .moved, .route > li:has(.moved) .stop .amount { animation: none; }
+  .carry-card { rotate: none; }
+}
 .leg .amount { margin-right: 94px; } /* lines up with the amount of the stop below */
 @media (max-width: 640px) {
   /* A plain header that scrolls away, under a status bar of the same color. */
@@ -169,10 +203,11 @@ main:not(.is-split) { overflow-x: clip; }
   .route > li:not(.way-home)::after { top: 108px; }
   .issues { padding-top: var(--lg-s3); }
   /* The category's name gets its own line, so it is never cut off. */
-  .category { display: grid !important; grid-template-columns: 10px minmax(0, 1fr) auto auto; grid-template-areas: "dot name name name" ". share amount bin"; gap: var(--lg-s2) var(--lg-s3) !important; }
+  .category { display: grid !important; grid-template-columns: 10px minmax(0, 1fr) auto auto; grid-template-areas: "dot name name name" ". share amount bin" ". gone gone gone"; gap: var(--lg-s2) var(--lg-s3) !important; }
   .category > .dot { grid-area: dot; }
   .category > input:first-of-type { grid-area: name; min-width: 0; width: 100%; }
   .category > span { grid-area: share; justify-self: start; }
+  .category > .gone { grid-area: gone; }
   .category > .amount { grid-area: amount; width: 112px; }
   .category > button { grid-area: bin; }
 }

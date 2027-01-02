@@ -3,7 +3,7 @@ import type { Expense, Stop, Trip } from "../shared/types";
 import { ExpenseDialog } from "./dialogs";
 import * as m from "./model";
 import { editTrip, stamp } from "./store";
-import { Icon, Meter, MoneyInput, Roll, useGlassEvent, useSafeId } from "./ui";
+import { Icon, Meter, Roll, useGlassEvent, useSafeId } from "./ui";
 
 export const active = (trip: Trip) => trip.expenses.filter((e) => !e.deleted);
 export function total(expenses: Expense[], by: (e: Expense) => string) {
@@ -27,6 +27,13 @@ export function Meters({ title, planned, spent, currency, tone }: {
     </>
   );
 }
+/** What has gone on each category, travel from the plan included. Nothing until something is spent. */
+export function spentByCategory(trip: Trip) {
+  const out = total(active(trip), (e) => e.category);
+  const booked = m.sum(m.tripTravel(trip).map((t) => t.amount));
+  if (booked) out.set(m.TRAVEL, (out.get(m.TRAVEL) ?? 0) + booked);
+  return out.size ? out : undefined;
+}
 export const categoryTone = (name: string) => (name === m.UNSORTED ? undefined : m.categoryTone(name));
 
 function DayFilter({ days, day, onDay }: { days: string[]; day: string; onDay: (day: string) => void }) {
@@ -46,7 +53,7 @@ export function Spending({ trip, stop, adding, onAdding }: { trip: Trip; stop?: 
   const inside = stop && new Set(m.stopIds(stop));
   const all = active(trip).filter((e) => !inside || inside.has(e.stopId)).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
   // Travel typed into the plan is money spent too. Inside a stop, that is the travel between its smaller stops.
-  const travel = stop ? m.travelCosts(stop.split === "stops" ? stop.children : [], undefined, m.stopPath(trip.stops, stop.id)) : m.tripTravel(trip);
+  const travel = stop ? m.travelCosts(stop.children, undefined, m.stopPath(trip.stops, stop.id)) : m.tripTravel(trip);
   const booked = m.sum(travel.map((t) => t.amount));
   const spent = m.cents(m.sum(all.map((e) => e.amount)) + booked);
   const goal = stop ? stop.amount : trip.budget;
@@ -57,23 +64,9 @@ export function Spending({ trip, stop, adding, onAdding }: { trip: Trip; stop?: 
   const daysLeft = dates.startDate && dates.startDate <= now && now <= dates.endDate ? m.nights(now, dates.endDate) + 1 : 0;
   const share = goal > 0 ? Math.round((spent / goal) * 100) : 0;
   const time = m.daysGone(dates, now);
-  const level = stop ? stop.children : trip.stops;
   const names = new Map(m.flatStops(trip.stops).map(({ stop: s }) => [s.id, s.name]));
-  const here = stop ? stop.name : "Whole trip";
   const stopName = (e: Expense) => names.get(e.stopId) ?? "Whole trip";
-  const owners = new Map(level.flatMap((s) => m.stopIds(s).map((id) => [id, s.name] as const)));
-  const owner = (e: Expense) => owners.get(e.stopId) ?? here;
   const planned = stop ? m.plannedByCategory([stop]) : m.plannedByCategory(trip.stops, trip.returnCost);
-  const byStop = new Map<string, number>();
-  for (const s of level) byStop.set(s.name, (byStop.get(s.name) ?? 0) + s.amount);
-  const TRAVELLING = "Travel";
-  if (booked) byStop.set(TRAVELLING, booked);
-  if (level.length && all.some((e) => owner(e) === here)) byStop.set(here, 0);
-  const stopTones = new Map(level.map((s, i) => [s.name, m.stopTone(s, i)]));
-
-  const spentBy = total(all, (e) => e.category);
-  if (booked) spentBy.set(m.TRAVEL, (spentBy.get(m.TRAVEL) ?? 0) + booked);
-
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = all.filter((e) => {
     const text = `${e.note} ${e.category} ${stopName(e)}`.toLowerCase();
@@ -86,10 +79,6 @@ export function Spending({ trip, stop, adding, onAdding }: { trip: Trip; stop?: 
   const shown = filters.length ? matches.filter((e) => filters.includes(e.category)) : matches;
   const filtered = shown.length !== all.length || filters.length > 0 || !!day || !!query;
   const groups = Map.groupBy(shown, (e) => e.date);
-  const legs = day || filters.length ? [] : travel.filter((t) => words.every((w) => `${t.label} travel`.toLowerCase().includes(w)));
-  const setLeg = (t: m.Travel, amount: number) =>
-    editTrip(trip.id, (x) => (t.id ? { ...x, stops: m.editStop(x.stops, t.path, (s) => ({ ...s, arrivalCost: amount })) } : { ...x, returnCost: amount }));
-
   const put = (expense: Expense, message?: string) =>
     editTrip(trip.id, (t) => ({
       ...t,
@@ -123,25 +112,10 @@ export function Spending({ trip, stop, adding, onAdding }: { trip: Trip; stop?: 
         <h2>{stop ? `Expenses in ${stop.name}` : "Expenses"}</h2>
         <button type="button" className="lg-button is-primary lg-touch" onClick={() => onAdding(true)}><Icon name="plus" /> Add an expense</button>
       </div>
-      {!all.length && <p className="lead">{booked ? "Travel from your plan is already counted. Add everything else here." : "Nothing spent yet."}</p>}
+      {!all.length && <p className="lead">{booked ? "Nothing spent besides the travel in your plan." : "Nothing spent yet."}</p>}
 
-      {legs.length > 0 && (
-        <section className="day">
-          <h3><span>Travel, from the plan</span><span className="lg-num">{$(m.sum(legs.map((t) => t.amount)))}</span></h3>
-          <ul className="lg-list">
-            {legs.map((t) => (
-              <li key={t.id || "home"} className="travel-row">
-                <Icon name={t.id ? "travel" : "home"} />
-                <span>{t.label}</span>
-                <MoneyInput value={t.amount} currency={trip.currency} label={`Travel cost, ${t.label}`} onSave={(n) => setLeg(t, n)} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {(all.length > 0 || booked > 0) && (
+      {all.length > 0 && (
         <>
-          {all.length > 0 && <>
           <div className="filters">
             <label className="lg-search lg-glass">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
@@ -172,7 +146,6 @@ export function Spending({ trip, stop, adding, onAdding }: { trip: Trip; stop?: 
               <button type="button" className="lg-button is-small is-quiet" onClick={() => { setQuery(""); setOnly([]); setDay(""); }}>Clear filters</button>
             </p>
           )}
-          </>}
           {[...groups].map(([date, expenses]) => (
             <section key={date} className="day">
               <h3><time dateTime={date}>{m.formatDay(date)}</time><span className="lg-num">{$(m.cents(m.sum(expenses.map((e) => e.amount))))}</span></h3>
@@ -196,8 +169,6 @@ export function Spending({ trip, stop, adding, onAdding }: { trip: Trip; stop?: 
               </ul>
             </section>
           ))}
-          <Meters title="By stop" planned={byStop} spent={booked ? new Map([...total(all, owner), [TRAVELLING, booked]]) : total(all, owner)} currency={trip.currency} tone={(n) => stopTones.get(n)} />
-          <Meters title="By category" planned={planned} spent={spentBy} currency={trip.currency} tone={categoryTone} />
         </>
       )}
       {(adding || editing) && (

@@ -156,3 +156,17 @@ describe("travel from the plan", () => {
     expect(trip.expenses).toHaveLength(1);
   });
 });
+
+describe("a stop with smaller stops and categories", () => {
+  const stop = newStop({
+    amount: 600, children: [newStop({ amount: 150, arrivalCost: 50 })],
+    categories: [{ id: "a", name: "Food", share: 0.25 }, { id: "b", name: "Other", share: 0.75 }],
+  });
+  it("splits only what the smaller stops leave, so nothing counts twice", () => {
+    expect(m.categoryAmounts(stop)).toEqual([100, 300]);
+    expect(m.sum([...m.plannedByCategory([stop]).values()])).toBe(600);
+  });
+  it("sets a category within what is left", () => {
+    expect(m.categoryAmounts(m.withCategoryAmount(stop, 0, 200))).toEqual([200, 200]);
+  });
+});

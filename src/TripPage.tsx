@@ -1,10 +1,10 @@
 import { useRef, useState, type ReactNode, type TouchEvent } from "react";
-import type { Trip } from "../shared/types";
+import type { Stop, Trip } from "../shared/types";
 import { Calendar } from "./Calendar";
 import { TripDialog } from "./dialogs";
 import * as m from "./model";
 import { Plan } from "./Plan";
-import { active, categoryTone, Meters, Spending, total } from "./Spending";
+import { active, categoryTone, Meters, Spending, spentByCategory, total } from "./Spending";
 import { StopPage } from "./StopPage";
 import { deleteTrip, editTrip, saveTrip } from "./store";
 import { download, Icon, Menu } from "./ui";
@@ -64,14 +64,56 @@ export function TripPage({ trip, path, pane, wide, adding, onAdding }: {
     </header>
   );
 
-  const stops: ReactNode = path.length ? <StopPage key={path.join("/")} trip={trip} path={path} /> : (
+  // In a stop: it between its neighbours, then the smaller stops inside it.
+  const calendars = stop ? (
+    <>
+      <section className="lg-card" aria-label={`Dates of ${stop.name} and the stops around it`}>
+        <Calendar key={stop.id} trip={trip} path={path} />
+      </section>
+      {stop.children.length > 0 && (
+        <section className="lg-card" aria-label={`Smaller stops in ${stop.name}`}>
+          <b>Inside {stop.name}</b>
+          <Calendar key={`in${stop.id}`} trip={trip} path={path} inside />
+        </section>
+      )}
+    </>
+  ) : !path.length && wide && (
+    <section className="lg-card" aria-label="Calendar">
+      <div className="cal-head">
+        <b>Calendar</b>
+        <a className="lg-button is-small is-quiet" href={address("calendar")}>Open full size</a>
+      </div>
+      <Calendar trip={trip} small />
+    </section>
+  );
+  // Up one level, and along to the stops before and after, staying on what is shown.
+  const parent = path.length > 1 ? m.findStop(trip.stops, path.slice(0, -1)) : undefined;
+  const level = parent?.children ?? trip.stops;
+  const at = level.findIndex((s) => s.id === path.at(-1));
+  const to = (id: string) => `#/${[pane, trip.id, ...path.slice(0, -1), id].join("/")}`;
+  const step = (other: Stop | undefined, name: "Previous" | "Next") =>
+    other && (
+      <a className={`lg-button is-small ${name.toLowerCase()}`} href={to(other.id)} aria-label={`${name} stop: ${other.name}`}>
+        {name === "Previous" && <Icon name="back" />}<span>{other.name}</span>{name === "Next" && <Icon name="back" />}
+      </a>
+    );
+  const nav = !!stop && (
+    <nav className="stop-nav" aria-label="Stops">
+      <a className="lg-button is-quiet back" href={`#/${[pane, trip.id, ...path.slice(0, -1)].join("/")}`}><Icon name="back" /> <span>{(parent ?? trip).name}</span></a>
+      <span className="lg-spacer" />
+      {step(level[at - 1], "Previous")}
+      {step(level[at + 1], "Next")}
+    </nav>
+  );
+
+  const stops: ReactNode = path.length ? <StopPage key={path.join("/")} trip={trip} path={path} calendar={!wide && calendars} /> : (
     <>
       <Plan stops={trip.stops} goal={trip.budget} currency={trip.currency} bounds={trip} base={`#/trip/${trip.id}`}
         returnCost={trip.returnCost} spent={total(active(trip), (e) => e.stopId)}
         onReturnCost={(returnCost) => editTrip(trip.id, (t) => ({ ...t, returnCost }))}
         onGoal={(budget) => editTrip(trip.id, (t) => ({ ...t, budget }))}
         onChange={(next, message) => editTrip(trip.id, (t) => ({ ...t, stops: next }), message)} />
-      {trip.stops.length > 0 && <Meters title="Where the money goes" planned={m.plannedByCategory(trip.stops, trip.returnCost)} currency={trip.currency} tone={categoryTone} />}
+      {trip.stops.length > 0 && <Meters title="Where the money goes" planned={m.plannedByCategory(trip.stops, trip.returnCost)} spent={spentByCategory(trip)} currency={trip.currency} tone={categoryTone} />}
     </>
   );
   const expenses = (!path.length || stop) && <Spending key={stop?.id ?? "all"} trip={trip} stop={stop} adding={adding} onAdding={onAdding} />;
@@ -79,10 +121,11 @@ export function TripPage({ trip, path, pane, wide, adding, onAdding }: {
   return (
     <main className={wide && pane !== "calendar" ? "is-split" : undefined} {...(wide ? {} : swipe)}>
       {head}
+      {nav}
       {pane === "calendar" ? <Calendar trip={trip} /> : wide ? (
         <>
           <div className="column">{stops}</div>
-          {expenses && <aside className="column side" aria-label="Expenses">{expenses}</aside>}
+          {expenses && <aside className="column side" aria-label="Calendar and expenses">{calendars}{expenses}</aside>}
         </>
       ) : (
         <>

@@ -77,13 +77,18 @@ export function RangePicker({ start, end, openAt, stops = [], bounds, onChange }
 interface Drag { id: string; grab: c.Grab; from: string; by: number }
 
 /** Where you are on which day. Stops can be dragged, stretched and added here. */
-export function Calendar({ trip, path = [] }: {
+export function Calendar({ trip, path = [], inside, small }: {
   trip: Trip;
   /** With a stop, a small calendar of it and the stops right before and after. */
   path?: string[];
+  /** With a stop's path, the smaller stops inside it instead. */
+  inside?: boolean;
+  /** Beside other things: only the weeks in use, and no extra months. */
+  small?: boolean;
 }) {
-  const focus = path.at(-1);
-  const up = path.slice(0, -1);
+  const focus = inside ? undefined : path.at(-1);
+  const up = inside ? path : path.slice(0, -1);
+  const compact = small || path.length > 0;
   const parent = up.length ? m.findStop(trip.stops, up) : undefined;
   const level = parent?.children ?? trip.stops;
   const around = parent?.startDate ? parent : trip;
@@ -107,7 +112,9 @@ export function Calendar({ trip, path = [] }: {
   const near = focus ? row.slice(Math.max(0, at0 - 1), at0 + 2) : level;
   const nearIds = new Set(near.map((s) => s.id));
   // Months come from what is saved, so the page doesn't shift under a drag.
-  const dates = [...(focus ? [] : [trip.startDate, trip.endDate]), ...near.flatMap((s) => (s.startDate ? [s.startDate, c.endOf(s)] : []))].filter(Boolean).sort();
+  const used = near.flatMap((s) => (s.startDate ? [s.startDate, c.endOf(s)] : []));
+  // Without dates of their own, stops open where the stop or trip around them is.
+  const dates = [...(focus && used.length ? [] : [around.startDate, around.endDate]), ...used].filter(Boolean).sort();
   const firstMonth = c.addMonths(c.monthOf(dates[0] ?? m.today()), -extra.before);
   const lastMonth = c.addMonths(c.monthOf(dates.at(-1) ?? m.today()), extra.after);
   const months: string[] = [];
@@ -184,13 +191,13 @@ export function Calendar({ trip, path = [] }: {
   const tone = (s: Stop) => m.stopTone(s, level.findIndex((x) => x.id === s.id));
   // The small calendar keeps to the weeks these stops touch.
   const from = dates[0], to = dates.at(-1);
-  const wanted = (week: string[]) => !focus || !from || week.some((d) => d && d >= from && d <= to!);
+  const wanted = (week: string[]) => !compact || !from || week.some((d) => d && d >= from && d <= to!);
   const shownStops = focus ? stops.map((s) => ({ ...s, tone: tone(s) })).filter((s) => nearIds.has(s.id)) : stops;
 
   return (
-    <div className={`cal ${focus ? "is-small" : ""}`} ref={root}>
+    <div className={`cal ${compact ? "is-small" : ""}`} ref={root}>
       {today.length > 0 && <p className="lg-status is-ok">Today you're in {today.map((s) => s.name).join(", then ")}</p>}
-      {!focus && <p className="lg-hint">{matchMedia("(pointer: coarse)").matches ? "Hold a stop to move it" : "Drag a stop to move it"}, or drag its ends to change how long you stay. Tap two free days to add one.</p>}
+      {!compact && <p className="lg-hint">{matchMedia("(pointer: coarse)").matches ? "Hold a stop to move it" : "Drag a stop to move it"}, or drag its ends to change how long you stay. Tap two free days to add one.</p>}
       {undated.length > 0 && (
         <div className="lg-row" role="group" aria-label="Stops without dates">
           <span className="lg-label">No dates yet</span>
@@ -200,7 +207,7 @@ export function Calendar({ trip, path = [] }: {
           ))}
         </div>
       )}
-      {!focus && <button type="button" className="lg-button is-small is-quiet" onClick={() => setExtra({ ...extra, before: extra.before + 1 })}>Show an earlier month</button>}
+      {!compact && <button type="button" className="lg-button is-small is-quiet" onClick={() => setExtra({ ...extra, before: extra.before + 1 })}>Show an earlier month</button>}
       {months.map((month) => (
         <section key={month}>
           <h3>{c.monthName(month)}</h3>
@@ -246,7 +253,7 @@ export function Calendar({ trip, path = [] }: {
           })}
         </section>
       ))}
-      {!focus && <button type="button" className="lg-button is-small is-quiet" onClick={() => setExtra({ ...extra, after: extra.after + 1 })}>Show a later month</button>}
+      {!compact && <button type="button" className="lg-button is-small is-quiet" onClick={() => setExtra({ ...extra, after: extra.after + 1 })}>Show a later month</button>}
 
       {(picked || placing) && (
         <div className="cal-pick lg-glass" role="status">

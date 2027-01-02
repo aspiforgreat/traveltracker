@@ -7,7 +7,6 @@ import { MapBackground } from "./MapBackground";
 import { formatRange } from "./model";
 import { isCurrentKey, isKey, linkTo, start, useStore, type SyncState } from "./store";
 import { TripPage, type Pane } from "./TripPage";
-import { Calendar } from "./Calendar";
 import { TripsPage } from "./TripsPage";
 import { download, Icon, SaveFoot, Sheet, useGlassEvent, type IconName } from "./ui";
 
@@ -78,7 +77,6 @@ function App() {
   // On a phone the header is part of the page. Glass floating there gets a second blur from iOS.
   const small = usePhone();
   const wide = useWide();
-  const [calendar, setCalendar] = useState(false);
   const hash = useSyncExternalStore(subscribe, () => location.hash);
   const { doc, sync } = useStore();
   const [settings, setSettings] = useState(false);
@@ -137,24 +135,6 @@ function App() {
       {pane ? <TripPage key={trip!.id} trip={trip!} path={stopPath} pane={pane} wide={wide} adding={adding} onAdding={setAdding} />
         : id && (view === "trip" || view === "spending" || view === "calendar") ? <main><p className="lead">This trip isn't on this device, or it was deleted. <a href="#/">See all trips</a></p></main>
         : <TripsPage onNew={() => setNewTrip(true)} />}
-
-      {/* On a computer the calendar waits in the corner, beside whatever is open. */}
-      {wide && pane && pane !== "calendar" && (
-        <div className="corner">
-          {calendar && (
-            <section className="corner-panel lg-glass" aria-label="Calendar">
-              <div className="cal-head">
-                <b>Calendar</b>
-                <a className="lg-button is-small is-quiet" href={`#/calendar/${trip!.id}`}>Open full size</a>
-              </div>
-              <Calendar key={trip!.id} trip={trip!} />
-            </section>
-          )}
-          <button type="button" className="lg-button is-primary lg-touch" aria-expanded={calendar} onClick={() => setCalendar(!calendar)}>
-            <Icon name="calendar" /> {calendar ? "Close calendar" : "Calendar"}
-          </button>
-        </div>
-      )}
 
       {focus && (
         <div className="lg-tabset lg-float at-bottom on-phone">

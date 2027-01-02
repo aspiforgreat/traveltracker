@@ -30,8 +30,12 @@ export function fitToGoal(stops: Stop[], goal: number, travel: number): Stop[] |
   return stops.map((s, i) => ({ ...s, amount: amounts[i] }));
 }
 
+/** What the smaller stops inside a stop take, travel between them included. */
+export const inSmallerStops = (stop: Stop) => stopTotal(stop.children) + legTotal(stop.children);
+/** What is left of a stop for its categories, so that nothing is counted twice. */
+export const forCategories = (stop: Stop) => Math.max(0, stop.amount - inSmallerStops(stop));
 export const categoryAmounts = (stop: Stop) =>
-  distribute(stop.amount, stop.categories.map((c) => c.share));
+  distribute(forCategories(stop), stop.categories.map((c) => c.share));
 
 /** Read what people type or paste: "1200", "1,200", "€1.200,50", "12,5". Null if it isn't an amount. */
 export function parseAmount(text: string): number | null {
@@ -48,16 +52,17 @@ export function parseAmount(text: string): number | null {
 
 /** A stop after one of its categories gets a new amount. */
 export function withCategoryAmount(stop: Stop, index: number, amount: number): Stop {
+  const grown = inSmallerStops(stop) + amount;
   // Nothing else can absorb the change, so the budget of the stop follows.
-  if (stop.categories.length === 1) return { ...stop, amount };
-  if (stop.amount <= 0)
-    return { ...stop, amount, categories: stop.categories.map((c, i) => ({ ...c, share: i === index ? 1 : 0 })) };
+  if (stop.categories.length === 1) return { ...stop, amount: grown };
+  if (forCategories(stop) <= 0)
+    return { ...stop, amount: grown, categories: stop.categories.map((c, i) => ({ ...c, share: i === index ? 1 : 0 })) };
   return { ...stop, categories: setCategoryAmount(stop, index, amount) };
 }
 
 /** Give one category a new amount; the others absorb the change in proportion. */
 export function setCategoryAmount(stop: Stop, index: number, amount: number): Category[] {
-  const share = Math.min(1, Math.max(0, amount / stop.amount));
+  const share = Math.min(1, Math.max(0, amount / forCategories(stop)));
   const others = 1 - stop.categories[index].share;
   return stop.categories.map((c, i) => ({
     ...c,
@@ -89,14 +94,13 @@ export function plannedByCategory(stops: Stop[], returnCost = 0): Map<string, nu
   const out = new Map<string, number>();
   const add = (name: string, n: number) => n > 0 && out.set(name, (out.get(name) ?? 0) + n);
   const visit = (stop: Stop) => {
-    if (stop.split === "stops" && stop.children.length) {
-      add(TRAVEL, legTotal(stop.children));
-      stop.children.forEach(visit);
-      add(UNSORTED, stop.amount - stopTotal(stop.children) - legTotal(stop.children));
-    } else if (stop.split === "categories" && stop.categories.length) {
+    add(TRAVEL, legTotal(stop.children));
+    stop.children.forEach(visit);
+    const rest = forCategories(stop);
+    if (stop.categories.length) {
       const amounts = categoryAmounts(stop);
       stop.categories.forEach((c, i) => add(c.name, amounts[i]));
-    } else add(UNSORTED, stop.amount);
+    } else add(UNSORTED, rest);
   };
   stops.forEach(visit);
   add(TRAVEL, legTotal(stops) + returnCost);
@@ -131,7 +135,7 @@ export interface Travel {
 export function travelCosts(stops: Stop[], home?: { amount: number; date: string }, path: string[] = []): Travel[] {
   const legs = stops.flatMap((s, i) => [
     ...(s.arrivalCost > 0 ? [{ id: s.id, path: [...path, s.id], label: i ? `${stops[i - 1].name} to ${s.name}` : `Getting to ${s.name}`, amount: s.arrivalCost, date: s.startDate }] : []),
-    ...travelCosts(s.split === "stops" ? s.children : [], undefined, [...path, s.id]),
+    ...travelCosts(s.children, undefined, [...path, s.id]),
   ]);
   return home && home.amount > 0 ? [...legs, { id: "", path: [], label: "Getting home", ...home }] : legs;
 }
@@ -174,7 +178,7 @@ export function stopIssues(stop: Stop, before: Stop | undefined, bounds: { start
   if (stop.startDate && ((bounds.startDate && stop.startDate < bounds.startDate) || (bounds.endDate && (stop.endDate || stop.startDate) > bounds.endDate)))
     issues.push("Outside the dates around it");
   if (before?.endDate && stop.startDate && stop.startDate < before.endDate) issues.push(`Overlaps ${before.name}`);
-  if (stop.split === "stops" && stop.children.length && stopTotal(stop.children) + legTotal(stop.children) > stop.amount)
+  if (stop.children.length && inSmallerStops(stop) > stop.amount)
     issues.push("The stops inside cost more");
   return issues;
 }

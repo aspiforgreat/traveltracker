@@ -1,7 +1,9 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import type { Stop } from "../shared/types";
 import { MoveMoneyDialog, StopDialog } from "./dialogs";
 import * as m from "./model";
+import { useStopDrag } from "./moneyDrag";
 import { RouteBar } from "./RouteBar";
 import { notify } from "./store";
 import { Icon, Menu, MoneyInput, Roll, ScrubField, useGlassEvent } from "./ui";
@@ -18,18 +20,51 @@ interface Props {
   onGoal: (n: number) => void;
   onChange: (stops: Stop[], message?: string) => void;
   spent?: Map<string, number>;
+  /** Inside a stop, whose own page already shows the budget. */
+  nested?: boolean;
 }
 
 export const StopIcon = ({ name, tone }: { name: string; tone: string }) => (
   <span className="lg-appicon" data-tone={tone} aria-hidden="true">{m.flag(name) || name.trim().charAt(0).toUpperCase()}</span>
 );
 
-export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturnCost, onGoal, onChange, spent }: Props) {
+export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturnCost, onGoal, onChange, spent, nested }: Props) {
   // The place in the list where a new stop goes; -1 lets its dates decide.
   const [adding, setAdding] = useState<number>();
   const [editing, setEditing] = useState<Stop>();
   const [moving, setMoving] = useState<{ from?: string; to?: string }>();
-  const [dragged, setDragged] = useState<string>();
+  const { drag, start, wasDragged } = useStopDrag((from, to) => setMoving({ from, to }), (from, at) => {
+    const i = stops.findIndex((s) => s.id === from);
+    reorder(i, at > i ? at - 1 : at);
+  });
+  // What just moved, shown on both stops for a moment.
+  const [flash, setFlash] = useState<{ from: string; to: string; amount: number; n: number }>();
+  useEffect(() => {
+    if (!flash) return;
+    const done = setTimeout(() => setFlash(undefined), 1600);
+    return () => clearTimeout(done);
+  }, [flash]);
+  // The library starts sorting from anywhere on a row. Here only the handle sorts;
+  // the rest of a stop carries its money.
+  const press = useRef<(e: PointerEvent) => void>(undefined);
+  press.current = (e) => {
+    const on = e.target as Element;
+    if (on.closest("[data-grip]")) return;
+    const id = on.closest<HTMLElement>(".stop.can-carry")?.closest<HTMLElement>("[data-stop]")?.dataset.stop;
+    if (id) start(e, id, list.current!);
+    if (!on.closest("button, a, input, select, textarea")) e.stopPropagation();
+  };
+  const listed = stops.length > 0;
+  useEffect(() => {
+    const el = list.current;
+    const down = (e: PointerEvent) => press.current!(e);
+    el?.addEventListener("pointerdown", down, true);
+    return () => el?.removeEventListener("pointerdown", down, true);
+  }, [listed]);
+  const carried = stops.find((s) => s.id === drag?.from);
+  const target = stops.find((s) => s.id === drag?.over);
+  const gap = drag?.at === undefined ? "" : drag.at === 0 ? "To the start" : drag.at === stops.length ? "To the end"
+    : `Between ${stops[drag.at - 1].name} and ${stops[drag.at].name}`;
   const list = useRef<HTMLUListElement>(null);
   const $ = (n: number) => m.money(n, currency);
 
@@ -39,11 +74,14 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
   const used = goal > 0 ? Math.round(((allocated + travel) / goal) * 100) : 0;
   const patch = (id: string, change: Partial<Stop>) => onChange(stops.map((s) => (s.id === id ? { ...s, ...change } : s)));
 
+  const reorder = (from: number, to: number) => {
+    const next = stops.map((s, i) => ({ ...s, tone: m.stopTone(s, i) }));
+    next.splice(to, 0, ...next.splice(from, 1));
+    onChange(next, `${stops[from].name} moved`);
+  };
   useGlassEvent<{ from: number; to: number }>(list, "sort", (e) => {
     e.preventDefault(); // React moves the row, not the library
-    const next = stops.map((s, i) => ({ ...s, tone: m.stopTone(s, i) }));
-    next.splice(e.detail.to, 0, ...next.splice(e.detail.from, 1));
-    onChange(next, `${stops[e.detail.from].name} moved`);
+    reorder(e.detail.from, e.detail.to);
   });
 
   const fit = () => {
@@ -55,7 +93,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
 
   return (
     <>
-      <section className="lg-card summary" aria-label="Budget">
+      {!nested && <section className="lg-card summary" aria-label="Budget">
         <div className="summary-main">
           <div>
             <span className="lg-label">{goal <= 0 ? "Planned so far" : left < 0 ? "Over the goal by" : "Left to plan"}</span>
@@ -86,15 +124,21 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
             {left === 0 && goal > 0 && <span className="lg-status is-ok">Exactly on the goal</span>}
           </div>
         )}
-      </section>
+      </section>}
 
       <div className="section-head">
-        <h2>Stops</h2>
+        <h2>{nested ? "Smaller stops" : "Stops"}</h2>
         <button type="button" className="lg-button is-primary lg-touch" onClick={() => setAdding(-1)}><Icon name="plus" /> Add a stop</button>
       </div>
 
-      {stops.length > 1 && <p className="lg-hint on-computer">Drag one stop onto another to move money between them.</p>}
-      {!stops.length && <p className="lead">Add the first place you'll stay and what you want to spend there.</p>}
+      {stops.length > 1 && <p className="lg-hint">Drag a stop by its letter: onto another to move money, between two to reorder.</p>}
+      {nested && stops.length > 1 && (
+        <div className="lg-row">
+          <button type="button" className="lg-button" onClick={fit} disabled={left === 0 || goal <= 0}><Icon name="fit" /> Fit to budget</button>
+          <button type="button" className="lg-button" onClick={() => setMoving({})}><Icon name="move" /> Move money</button>
+        </div>
+      )}
+      {!stops.length && <p className="lead">{nested ? "Break this stop into places, each with its own budget and dates." : "Add the first place you'll stay and what you want to spend there."}</p>}
       {stops.length > 0 && (
         <ul className="lg-list lg-sortable route" ref={list}>
           {stops.map((stop, i) => {
@@ -103,22 +147,21 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
             const tone = m.stopTone(stop, i);
             const issues = m.stopIssues(stop, stops[i - 1], bounds);
             return (
-              <li key={stop.id} data-tone={tone} className={dragged && dragged !== stop.id ? "can-drop" : undefined} style={{ "--line": "var(--tone)" } as CSSProperties}
-                onDragOver={(e) => dragged && e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); if (dragged && dragged !== stop.id) setMoving({ from: dragged, to: stop.id }); setDragged(undefined); }}>
+              <li key={stop.id} data-tone={tone} data-stop={stop.id} style={{ "--line": "var(--tone)" } as CSSProperties}
+                className={drag?.from === stop.id ? "is-source" : drag?.over === stop.id ? "is-target" : undefined}>
+                {drag?.at === i && <span className="drop-line" />}
+                {drag?.at === stops.length && i === stops.length - 1 && !onReturnCost && <span className="drop-line is-end" />}
                 <div className="leg">
                   <Icon name="travel" />
                   <span>{leg(stop, i)}</span>
                   <button type="button" className="lg-button is-icon is-quiet add-here" aria-label={`Add a stop before ${stop.name}`} onClick={() => setAdding(i)}><Icon name="plus" /></button>
                   <MoneyInput value={stop.arrivalCost} currency={currency} label={`Travel cost, ${leg(stop, i)}`} onSave={(arrivalCost) => patch(stop.id, { arrivalCost })} />
                 </div>
-                <div className="stop" draggable={stops.length > 1}
-                  // Typing, menus and the reorder handle keep their own pointer.
-                  onPointerDown={(e) => { e.currentTarget.draggable = stops.length > 1 && !(e.target as Element).closest("input, button, .lg-menu"); }}
-                  onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", stop.name); setDragged(stop.id); }}
-                  onDragEnd={() => setDragged(undefined)}>
+                <div className={`stop${stops.length > 1 ? " can-carry" : ""}`}
+                  onClickCapture={(e) => { if (wasDragged()) { e.preventDefault(); e.stopPropagation(); } }}
+                  onContextMenu={(e) => drag && e.preventDefault()}>
                   <StopIcon name={stop.name} tone={tone} />
-                  <a className="stop-name" href={`${base}/${stop.id}`}>
+                  <a className="stop-name" href={`${base}/${stop.id}`} draggable={false}>
                     <b>{stop.name}</b>
                     <span className="facts">
                       {stop.startDate && <span>{m.formatRange(stop.startDate, stop.endDate)}</span>}
@@ -137,12 +180,18 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
                   </Menu>
                   <button type="button" data-grip="" aria-label={`Reorder ${stop.name}. Hold Alt and press an arrow key.`} />
                 </div>
+                {flash && (flash.from === stop.id || flash.to === stop.id) && (
+                  <span key={flash.n} className={`moved ${flash.to === stop.id ? "got" : "gave"}`} role="status">
+                    {flash.to === stop.id ? "+" : "−"}{$(flash.amount)}
+                  </span>
+                )}
                 {issues.length > 0 && <div className="issues">{issues.map((x) => <span key={x} className="lg-status is-warn">{x}</span>)}</div>}
               </li>
             );
           })}
           {onReturnCost && (
             <li data-fixed="" className="way-home">
+              {drag?.at === stops.length && <span className="drop-line" />}
               <div className="leg">
                 <Icon name="home" />
                 <span>Getting home</span>
@@ -166,12 +215,23 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
               : adding !== undefined && adding >= 0 ? toned.toSpliced(adding, 0, s) : m.insertStop(toned, s));
           }} />
       )}
+      {drag && carried && createPortal(
+        <div className={`carry${drag.touch ? " is-touch" : ""}`} style={{ translate: `${drag.x}px ${drag.y}px` }} aria-hidden="true">
+          <div className="carry-card lg-glass" data-tone={m.stopTone(target ?? carried, stops.indexOf(target ?? carried))}>
+            <StopIcon name={carried.name} tone={m.stopTone(carried, stops.indexOf(carried))} />
+            <b>{target ? `${carried.name} → ${target.name}` : carried.name}</b>
+            <span>{target ? "Let go to move money" : gap || $(carried.amount)}</span>
+          </div>
+        </div>, document.body)}
       {moving && (
         <MoveMoneyDialog stops={stops} {...moving} currency={currency} onClose={() => setMoving(undefined)}
-          onMove={(from, to, amount) => onChange(
-            stops.map((s) => (s.id === from ? { ...s, amount: s.amount - amount } : s.id === to ? { ...s, amount: s.amount + amount } : s)),
-            `${$(amount)} moved`,
-          )} />
+          onMove={(from, to, amount) => {
+            onChange(
+              stops.map((s) => (s.id === from ? { ...s, amount: s.amount - amount } : s.id === to ? { ...s, amount: s.amount + amount } : s)),
+              `${$(amount)} moved`,
+            );
+            if (amount > 0) setFlash({ from, to, amount, n: Date.now() });
+          }} />
       )}
     </>
   );

@@ -58,6 +58,7 @@ export function StopPage({ trip, path, calendar }: { trip: Trip; path: string[];
     editTrip(trip.id, (t) => ({ ...t, stops: m.editStop(t.stops, path, () => next) }), message);
   const n = m.nights(stop.startDate, stop.endDate);
   const amounts = m.categoryAmounts(stop);
+  const rest = stop.amount - m.inSmallerStops(stop);
   const inside = new Set(m.stopIds(stop));
   const logged = trip.expenses.filter((e) => !e.deleted && inside.has(e.stopId));
   const byStop = new Map<string, number>(), byCategory = new Map<string, number>();
@@ -77,31 +78,25 @@ export function StopPage({ trip, path, calendar }: { trip: Trip; path: string[];
         </div>
       </header>
       {calendar}
-      {(path.length < m.MAX_LEVELS || stop.split === "stops") && <div className="lg-segmented" role="group" aria-label="How to split this budget">
-        <button type="button" aria-pressed={stop.split === "categories"} onClick={() => save({ ...stop, split: "categories" })}>By category</button>
-        <button type="button" aria-pressed={stop.split === "stops"} onClick={() => save({ ...stop, split: "stops" })}>By smaller stops</button>
-      </div>}
-      {stop.split === "stops" ? (
-        <Plan stops={stop.children} goal={stop.amount} currency={trip.currency} base={`#/trip/${[trip.id, ...path].join("/")}`}
+      <section className="lg-card summary" aria-label="Budget">
+        <div className="summary-facts">
+          <ScrubField label="Budget here" value={stop.amount} onSave={(amount) => save({ ...stop, amount })} />
+          {n > 0 && <div><span className="lg-label">A night</span><Roll value={m.money(Math.round(stop.amount / n), trip.currency)} /></div>}
+          {stop.children.length > 0 && <div><span className="lg-label">{rest < 0 ? "Over by" : "Outside smaller stops"}</span><Roll value={m.money(Math.abs(rest), trip.currency)} /></div>}
+        </div>
+        {stop.categories.length > 0 && m.forCategories(stop) > 0 && (
+          <RouteBar currency={trip.currency}
+            segments={stop.categories.map((c, i) => ({ id: c.id, name: c.name, value: amounts[i], tone: m.categoryTone(c.name) }))}
+            onChange={(v) => save({ ...stop, categories: stop.categories.map((c, i) => ({ ...c, share: v[i] / m.forCategories(stop) })) })} />
+        )}
+      </section>
+      <Categories stop={stop} currency={trip.currency} spent={byCategory} onChange={save} />
+      {(path.length < m.MAX_LEVELS || stop.children.length > 0) && (
+        <Plan nested stops={stop.children} goal={stop.amount} currency={trip.currency} base={`#/trip/${[trip.id, ...path].join("/")}`}
           bounds={stop.startDate ? stop : trip}
           spent={byStop}
           onGoal={(amount) => save({ ...stop, amount })}
           onChange={(children, message) => save({ ...stop, children }, message)} />
-      ) : (
-        <>
-          <section className="lg-card summary" aria-label="Budget">
-            <div className="summary-facts">
-              <ScrubField label="Budget here" value={stop.amount} onSave={(amount) => save({ ...stop, amount })} />
-              {n > 0 && <div><span className="lg-label">A night</span><Roll value={m.money(Math.round(stop.amount / n), trip.currency)} /></div>}
-            </div>
-            {stop.categories.length > 0 && (
-              <RouteBar currency={trip.currency}
-                segments={stop.categories.map((c, i) => ({ id: c.id, name: c.name, value: amounts[i], tone: m.categoryTone(c.name) }))}
-                onChange={(v) => save({ ...stop, categories: stop.categories.map((c, i) => ({ ...c, share: v[i] / stop.amount })) })} />
-            )}
-          </section>
-          <Categories stop={stop} currency={trip.currency} spent={byCategory} onChange={save} />
-        </>
       )}
     </>
   );

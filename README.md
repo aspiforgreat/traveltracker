@@ -16,11 +16,11 @@ Plan what a trip costs stop by stop, then track what you actually spend. It work
 
 - Set a budget goal and add stops in order, with dates and the travel cost of each leg, including the way home.
 - Drag the knobs on the route bar to shift money between neighbours, or fit every stop to the goal at once.
-- Move money between two stops by dragging one onto the other, or from a stop's menu.
-- Reorder stops with the ≡ handle, and add one between two others with the + on that leg.
+- Drag a stop by its letter: onto another to move money between them, between two to reorder. The ≡ handle reorders too.
+- Add a stop between two others with the + on that leg.
 - See where you are on each day in the calendar. Drag a stop to move it (hold it first on a phone), drag its ends to change the stay, or tap two days to add one.
 - Pick a stop's dates on one calendar, first day then last.
-- Split a stop by category, or into smaller stops with their own legs.
+- Break a stop into smaller stops with their own legs, and split what's left of it by category.
 - Duplicate a trip's plan to start the next one.
 
 **Spend**

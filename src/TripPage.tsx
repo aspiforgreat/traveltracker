@@ -70,7 +70,7 @@ export function TripPage({ trip, path, pane, wide, adding, onAdding }: {
       <section className="lg-card" aria-label={`Dates of ${stop.name} and the stops around it`}>
         <Calendar key={stop.id} trip={trip} path={path} />
       </section>
-      {stop.split === "stops" && stop.children.length > 0 && (
+      {stop.children.length > 0 && (
         <section className="lg-card" aria-label={`Smaller stops in ${stop.name}`}>
           <b>Inside {stop.name}</b>
           <Calendar key={`in${stop.id}`} trip={trip} path={path} inside />

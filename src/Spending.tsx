@@ -53,7 +53,7 @@ export function Spending({ trip, stop, adding, onAdding }: { trip: Trip; stop?: 
   const inside = stop && new Set(m.stopIds(stop));
   const all = active(trip).filter((e) => !inside || inside.has(e.stopId)).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt);
   // Travel typed into the plan is money spent too. Inside a stop, that is the travel between its smaller stops.
-  const travel = stop ? m.travelCosts(stop.split === "stops" ? stop.children : [], undefined, m.stopPath(trip.stops, stop.id)) : m.tripTravel(trip);
+  const travel = stop ? m.travelCosts(stop.children, undefined, m.stopPath(trip.stops, stop.id)) : m.tripTravel(trip);
   const booked = m.sum(travel.map((t) => t.amount));
   const spent = m.cents(m.sum(all.map((e) => e.amount)) + booked);
   const goal = stop ? stop.amount : trip.budget;

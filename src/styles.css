@@ -35,8 +35,6 @@ main.is-split { max-width: 1180px; grid-template-columns: minmax(0, 1.35fr) minm
 main.is-split > .page-head { grid-column: 1 / -1; }
 .side { position: sticky; top: 84px; max-height: calc(100vh - 180px); overflow-y: auto; overscroll-behavior: contain; padding: 0 2px var(--lg-s4); }
 .side .summary-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.corner { position: fixed; right: var(--lg-s4); bottom: var(--lg-s4); z-index: 20; display: grid; justify-items: end; gap: var(--lg-s2); }
-.corner-panel { width: min(440px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 180px)); overflow-y: auto; overscroll-behavior: contain; padding: var(--lg-s3); border-radius: var(--lg-r-panel); }
 @media (prefers-reduced-motion: no-preference) {
   .pane.from-right { animation: from-right 0.25s ease-out; }
   .pane.from-left { animation: from-left 0.25s ease-out; }
@@ -69,13 +67,12 @@ main:not(.is-split) { overflow-x: clip; }
 @media (pointer: coarse) { .cal-grip { width: 20px; } .cal-grip::before { inset: 6px 8px; } }
 .cal-pick { position: sticky; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--lg-s2); padding: var(--lg-s3); border-radius: var(--lg-r-panel); z-index: 3; }
 .cal-pick > span { flex: 1 1 140px; font-weight: 600; }
-.corner-panel .cal-pick { bottom: 0; }
+.side .cal-pick { bottom: 0; }
 
 .cal.is-small { gap: var(--lg-s2); }
 .cal-bar.is-aside { opacity: 0.45; }
-.travel-row { gap: var(--lg-s3); }
-.travel-row > svg { width: 15px; height: 15px; flex: none; color: var(--lg-mute); }
-.travel-row > span { flex: 1; min-width: 0; }
+.side > * { flex: none; }
+.category .gone { font: 400 13px/18px var(--font-lg-sans); color: var(--lg-ink-2); white-space: nowrap; }
 
 /* Range picker in a form */
 .range-ends { display: flex; align-items: center; gap: var(--lg-s3); }
@@ -169,10 +166,11 @@ main:not(.is-split) { overflow-x: clip; }
   .route > li:not(.way-home)::after { top: 108px; }
   .issues { padding-top: var(--lg-s3); }
   /* The category's name gets its own line, so it is never cut off. */
-  .category { display: grid !important; grid-template-columns: 10px minmax(0, 1fr) auto auto; grid-template-areas: "dot name name name" ". share amount bin"; gap: var(--lg-s2) var(--lg-s3) !important; }
+  .category { display: grid !important; grid-template-columns: 10px minmax(0, 1fr) auto auto; grid-template-areas: "dot name name name" ". share amount bin" ". gone gone gone"; gap: var(--lg-s2) var(--lg-s3) !important; }
   .category > .dot { grid-area: dot; }
   .category > input:first-of-type { grid-area: name; min-width: 0; width: 100%; }
   .category > span { grid-area: share; justify-self: start; }
+  .category > .gone { grid-area: gone; }
   .category > .amount { grid-area: amount; width: 112px; }
   .category > button { grid-area: bin; }
 }

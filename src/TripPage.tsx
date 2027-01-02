@@ -4,7 +4,7 @@ import { Calendar } from "./Calendar";
 import { TripDialog } from "./dialogs";
 import * as m from "./model";
 import { Plan } from "./Plan";
-import { active, categoryTone, Meters, Spending, total } from "./Spending";
+import { active, categoryTone, Meters, Spending, spentByCategory, total } from "./Spending";
 import { StopPage } from "./StopPage";
 import { deleteTrip, editTrip, saveTrip } from "./store";
 import { download, Icon, Menu } from "./ui";
@@ -64,14 +64,36 @@ export function TripPage({ trip, path, pane, wide, adding, onAdding }: {
     </header>
   );
 
-  const stops: ReactNode = path.length ? <StopPage key={path.join("/")} trip={trip} path={path} /> : (
+  // In a stop: it between its neighbours, then the smaller stops inside it.
+  const calendars = stop ? (
+    <>
+      <section className="lg-card" aria-label={`Dates of ${stop.name} and the stops around it`}>
+        <Calendar key={stop.id} trip={trip} path={path} />
+      </section>
+      {stop.split === "stops" && stop.children.length > 0 && (
+        <section className="lg-card" aria-label={`Smaller stops in ${stop.name}`}>
+          <b>Inside {stop.name}</b>
+          <Calendar key={`in${stop.id}`} trip={trip} path={path} inside />
+        </section>
+      )}
+    </>
+  ) : !path.length && wide && (
+    <section className="lg-card" aria-label="Calendar">
+      <div className="cal-head">
+        <b>Calendar</b>
+        <a className="lg-button is-small is-quiet" href={address("calendar")}>Open full size</a>
+      </div>
+      <Calendar trip={trip} small />
+    </section>
+  );
+  const stops: ReactNode = path.length ? <StopPage key={path.join("/")} trip={trip} path={path} calendar={!wide && calendars} /> : (
     <>
       <Plan stops={trip.stops} goal={trip.budget} currency={trip.currency} bounds={trip} base={`#/trip/${trip.id}`}
         returnCost={trip.returnCost} spent={total(active(trip), (e) => e.stopId)}
         onReturnCost={(returnCost) => editTrip(trip.id, (t) => ({ ...t, returnCost }))}
         onGoal={(budget) => editTrip(trip.id, (t) => ({ ...t, budget }))}
         onChange={(next, message) => editTrip(trip.id, (t) => ({ ...t, stops: next }), message)} />
-      {trip.stops.length > 0 && <Meters title="Where the money goes" planned={m.plannedByCategory(trip.stops, trip.returnCost)} currency={trip.currency} tone={categoryTone} />}
+      {trip.stops.length > 0 && <Meters title="Where the money goes" planned={m.plannedByCategory(trip.stops, trip.returnCost)} spent={spentByCategory(trip)} currency={trip.currency} tone={categoryTone} />}
     </>
   );
   const expenses = (!path.length || stop) && <Spending key={stop?.id ?? "all"} trip={trip} stop={stop} adding={adding} onAdding={onAdding} />;
@@ -82,7 +104,7 @@ export function TripPage({ trip, path, pane, wide, adding, onAdding }: {
       {pane === "calendar" ? <Calendar trip={trip} /> : wide ? (
         <>
           <div className="column">{stops}</div>
-          {expenses && <aside className="column side" aria-label="Expenses">{expenses}</aside>}
+          {expenses && <aside className="column side" aria-label="Calendar and expenses">{calendars}{expenses}</aside>}
         </>
       ) : (
         <>

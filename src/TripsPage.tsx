@@ -14,7 +14,7 @@ function TripCard({ trip, now }: { trip: Trip; now: string }) {
   const travel = m.legTotal(trip.stops) + trip.returnCost;
   const planned = m.stopTotal(trip.stops) + travel;
   const scale = Math.max(planned, trip.budget, 1);
-  const spent = m.cents(m.sum(trip.expenses.filter((e) => !e.deleted).map((e) => e.amount)));
+  const spent = m.spentOn(trip);
   const $ = (n: number) => m.money(n, trip.currency);
   const soon = when(trip, now);
   return (
@@ -34,8 +34,8 @@ function TripCard({ trip, now }: { trip: Trip; now: string }) {
         {spent > 0 && <span>{$(spent)} spent</span>}
       </p>
       <Menu label={`More for ${trip.name}`}>
-        <a href={`#/trip/${trip.id}`}><Icon name="plan" /> Open plan</a>
-        <a href={`#/spending/${trip.id}`}><Icon name="spending" /> Open spending</a>
+        <a href={`#/trip/${trip.id}`}><Icon name="plan" /> Open stops</a>
+        <a href={`#/spending/${trip.id}`}><Icon name="spending" /> Open expenses</a>
         <button type="button" onClick={() => saveTrip(m.duplicateTrip(trip))}><Icon name="copy" /> Duplicate plan</button>
         <hr />
         <button type="button" className="is-danger" onClick={() => deleteTrip(trip)}><Icon name="trash" /> Delete trip</button>

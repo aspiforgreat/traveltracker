@@ -1,7 +1,9 @@
+import { barsIn, shiftStop, weeksOf } from "../src/calendar";
 import { describe, expect, it } from "vitest";
 import { isDoc, mergeDocs, samePlan } from "../shared/merge";
 import type { Doc, Expense } from "../shared/types";
 import * as m from "../src/model";
+import { newStop } from "../src/model";
 
 const doc = (...trips: Doc["trips"]): Doc => ({ v: 1, trips });
 const expense = (e: Partial<Expense>): Expense => ({
@@ -118,5 +120,39 @@ describe("merging devices", () => {
     expect(isDoc(doc(m.exampleTrip()))).toBe(true);
     expect(isDoc({ v: 1, trips: [{ id: "x" }] })).toBe(false);
     expect(isDoc(null)).toBe(false);
+  });
+});
+
+describe("calendar", () => {
+  const stop = (id: string, startDate: string, endDate: string) => newStop({ id, name: id, startDate, endDate });
+  const route = [stop("a", "2027-03-01", "2027-03-05"), stop("b", "2027-03-05", "2027-03-09"), newStop({ id: "x", name: "x" })];
+  const dates = (stops: ReturnType<typeof shiftStop>) => stops.map((s) => `${s.id} ${s.startDate.slice(8)}-${s.endDate.slice(8)}`);
+
+  it("moves a stop and puts the route in date order, leaving undated stops alone", () => {
+    expect(dates(shiftStop(route, "b", "move", -10))).toEqual(["b 23-27", "a 01-05", "x -"]);
+  });
+  it("takes the neighbour along when the shared day moves", () => {
+    expect(dates(shiftStop(route, "a", "end", 2))).toEqual(["a 01-07", "b 07-09", "x -"]);
+    expect(dates(shiftStop(route, "b", "start", -1))).toEqual(["a 01-04", "b 04-09", "x -"]);
+  });
+  it("never lets a stop end before it starts", () => {
+    expect(dates(shiftStop(route, "a", "end", -20))[0]).toBe("a 01-01");
+  });
+  it("shares the day of a change between two bars", () => {
+    const week = weeksOf("2027-03")[0];
+    expect(barsIn(week, route).map((b) => b.lane)).toEqual([0, 0]);
+  });
+});
+
+describe("travel from the plan", () => {
+  it("counts each leg once as money spent, beside logged expenses", () => {
+    const trip = m.newTrip({
+      returnCost: 30,
+      stops: [newStop({ name: "A", arrivalCost: 100 }), newStop({ name: "B", arrivalCost: 20, split: "stops", children: [newStop({ name: "C", arrivalCost: 5 })] })],
+      expenses: [{ id: "e", amount: 10, note: "", date: "2027-01-01", stopId: "", category: "Food", updatedAt: 1 }],
+    });
+    expect(m.tripTravel(trip).map((t) => t.label)).toEqual(["Getting to A", "A to B", "Getting to C", "Getting home"]);
+    expect(m.spentOn(trip)).toBe(165);
+    expect(trip.expenses).toHaveLength(1);
   });
 });

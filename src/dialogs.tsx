@@ -1,27 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import type { Expense, Stop, Trip } from "../shared/types";
-import { CATEGORY_IDEAS, categoryTone, CURRENCIES, formatRange, money, newStop, newTrip, STOP_TONES, today, uid } from "./model";
+import { RangePicker } from "./Calendar";
+import { CATEGORY_IDEAS, categoryTone, CURRENCIES, flatStops, money, newStop, newTrip, STOP_TONES, today, uid } from "./model";
 import { loadRates } from "./rates";
 import { linkUrl, notify, restore, saveTrip, stamp, useStore } from "./store";
 import { download, Field, Icon, SaveFoot, Sheet, type IconName } from "./ui";
 
 const number = (text: string) => Math.max(0, Number(text) || 0);
 
-function DateRange({ start, end }: { start: string; end: string }) {
-  const [from, setFrom] = useState(start);
-  const [to, setTo] = useState(end);
+/** The range picker as part of a form. */
+function DateRange({ start, end, ...rest }: {
+  start: string; end: string; openAt?: string; stops?: Stop[]; bounds?: { startDate: string; endDate: string };
+}) {
+  const [range, setRange] = useState({ start, end });
+  const field = useRef<HTMLInputElement>(null);
+  const changed = useRef(false);
+  // Tell the sheet that something was changed, as typing would.
+  useEffect(() => { if (changed.current) field.current?.dispatchEvent(new Event("input", { bubbles: true })); }, [range]);
   return (
-    <div className="pair">
-      <Field label="From">
-        {(id) => <input id={id} className="lg-input" type="date" name="startDate" value={from}
-          onChange={(e) => { setFrom(e.target.value); if (to && e.target.value > to) setTo(e.target.value); }} />}
-      </Field>
-      <Field label="To">
-        {(id) => <input id={id} className="lg-input" type="date" name="endDate" value={to} min={from || undefined}
-          onChange={(e) => setTo(e.target.value)} />}
-      </Field>
-    </div>
+    <>
+      <input ref={field} type="hidden" name="startDate" value={range.start} />
+      <input type="hidden" name="endDate" value={range.end || range.start} />
+      <RangePicker {...rest} start={range.start} end={range.end} onChange={(from, to) => { changed.current = true; setRange({ start: from, end: to }); }} />
+    </>
   );
 }
 
@@ -62,8 +64,10 @@ export function TripDialog({ trip, onClose }: { trip?: Trip; onClose: () => void
   );
 }
 
-export function StopDialog({ stop, tone: startTone, bounds, spare, currency, onSave, onClose }: {
+export function StopDialog({ stop, tone: startTone, bounds, others, openAt, dates, spare, currency, onSave, onClose }: {
   stop?: Stop; tone: string; bounds: { startDate: string; endDate: string }; spare: number; currency: string;
+  /** The stops beside this one, marked on the calendar. */
+  others?: Stop[]; openAt?: string; dates?: { startDate: string; endDate: string };
   onSave: (stop: Stop) => void; onClose: () => void;
 }) {
   const [tone, setTone] = useState(startTone);
@@ -79,8 +83,7 @@ export function StopDialog({ stop, tone: startTone, bounds, spare, currency, onS
       <Field label={`Budget in ${currency}`} scrub hint={!stop && spare > 0 ? `${money(spare, currency)} is still unplanned.` : undefined}>
         {(id) => <input id={id} className="lg-input lg-num" name="amount" type="number" min="0" step="1" inputMode="numeric" required defaultValue={stop?.amount} />}
       </Field>
-      <DateRange start={stop?.startDate ?? ""} end={stop?.endDate ?? ""} />
-      {bounds.startDate && <p className="lg-hint">The trip around it is {formatRange(bounds.startDate, bounds.endDate)}.</p>}
+      <DateRange start={stop?.startDate ?? dates?.startDate ?? ""} end={stop?.endDate ?? dates?.endDate ?? ""} openAt={openAt} stops={others} bounds={bounds} />
       <div className="lg-field">
         <span className="lg-label">Color</span>
         <div className="lg-swatches" role="group" aria-label="Color">
@@ -131,8 +134,8 @@ export function MoveMoneyDialog({ stops, from, to, currency, onMove, onClose }: 
   );
 }
 
-export function ExpenseDialog({ trip, expense, categories, onSave, onDelete, onClose }: {
-  trip: Trip; expense?: Expense; categories: string[]; onSave: (e: Expense) => void; onDelete: (e: Expense) => void; onClose: () => void;
+export function ExpenseDialog({ trip, stopId, expense, categories, onSave, onDelete, onClose }: {
+  trip: Trip; stopId?: string; expense?: Expense; categories: string[]; onSave: (e: Expense) => void; onDelete: (e: Expense) => void; onClose: () => void;
 }) {
   const date = expense?.date ?? today();
   const here = trip.stops.find((s) => s.startDate && s.startDate <= date && date <= s.endDate);
@@ -203,9 +206,9 @@ export function ExpenseDialog({ trip, expense, categories, onSave, onDelete, onC
       </div>
       <Field label="Stop">
         {(id) => (
-          <select id={id} className="lg-select" name="stopId" defaultValue={expense?.stopId ?? here?.id ?? ""}>
+          <select id={id} className="lg-select" name="stopId" defaultValue={expense?.stopId ?? stopId ?? here?.id ?? ""}>
             <option value="">Whole trip</option>
-            {trip.stops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {flatStops(trip.stops).map(({ stop: s, depth }) => <option key={s.id} value={s.id}>{"\u2003".repeat(depth)}{s.name}</option>)}
           </select>
         )}
       </Field>

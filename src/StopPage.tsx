@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Stop, Trip } from "../shared/types";
+import { Calendar } from "./Calendar";
 import * as m from "./model";
 import { Plan, StopIcon } from "./Plan";
 import { RouteBar } from "./RouteBar";
@@ -49,7 +50,7 @@ function Categories({ stop, currency, onChange }: { stop: Stop; currency: string
 
 export function StopPage({ trip, path }: { trip: Trip; path: string[] }) {
   const stop = m.findStop(trip.stops, path);
-  if (!stop) return <main><p className="lead">This stop was deleted. <a href={`#/trip/${trip.id}`}>Back to {trip.name}</a></p></main>;
+  if (!stop) return <p className="lead">This stop was deleted. <a href={`#/trip/${trip.id}`}>Back to {trip.name}</a></p>;
   const up = `#/trip/${[trip.id, ...path.slice(0, -1)].join("/")}`;
   const parent = path.length > 1 ? m.findStop(trip.stops, path.slice(0, -1)) : undefined;
   const siblings = parent?.children ?? trip.stops;
@@ -59,7 +60,7 @@ export function StopPage({ trip, path }: { trip: Trip; path: string[] }) {
   const amounts = m.categoryAmounts(stop);
 
   return (
-    <main>
+    <>
       <a className="lg-button is-quiet back" href={up}><Icon name="back" /> {(parent ?? trip).name}</a>
       <header className="page-head">
         <StopIcon name={stop.name} tone={m.stopTone(stop, siblings.indexOf(stop))} />
@@ -68,6 +69,9 @@ export function StopPage({ trip, path }: { trip: Trip; path: string[] }) {
           {stop.startDate && <p>{m.formatRange(stop.startDate, stop.endDate)}{n > 0 && `, ${n} ${n === 1 ? "night" : "nights"}`}</p>}
         </div>
       </header>
+      <section className="lg-card" aria-label={`Dates of ${stop.name} and the stops around it`}>
+        <Calendar key={stop.id} trip={trip} path={path} />
+      </section>
       {(path.length < m.MAX_LEVELS || stop.split === "stops") && <div className="lg-segmented" role="group" aria-label="How to split this budget">
         <button type="button" aria-pressed={stop.split === "categories"} onClick={() => save({ ...stop, split: "categories" })}>By category</button>
         <button type="button" aria-pressed={stop.split === "stops"} onClick={() => save({ ...stop, split: "stops" })}>By smaller stops</button>
@@ -93,6 +97,6 @@ export function StopPage({ trip, path }: { trip: Trip; path: string[] }) {
           <Categories stop={stop} currency={trip.currency} onChange={save} />
         </>
       )}
-    </main>
+    </>
   );
 }

@@ -110,6 +110,46 @@ export function findStop(stops: Stop[], path: string[]): Stop | undefined {
   return stop && path.length > 1 ? findStop(stop.children, path.slice(1)) : stop;
 }
 
+/** A stop's id and those of every stop inside it. */
+export const stopIds = (stop: Stop): string[] => [stop.id, ...stop.children.flatMap(stopIds)];
+/** Every stop, each followed by the ones inside it. */
+export const flatStops = (stops: Stop[], depth = 0): { stop: Stop; depth: number }[] =>
+  stops.flatMap((stop) => [{ stop, depth }, ...flatStops(stop.children, depth + 1)]);
+
+export interface Travel {
+  /** The stop this leg arrives at, or "" for the way home. */
+  id: string;
+  path: string[];
+  label: string;
+  amount: number;
+  date: string;
+}
+/**
+ * Travel costs typed into the plan. They count as money spent from there, so
+ * they are never entered a second time as expenses.
+ */
+export function travelCosts(stops: Stop[], home?: { amount: number; date: string }, path: string[] = []): Travel[] {
+  const legs = stops.flatMap((s, i) => [
+    ...(s.arrivalCost > 0 ? [{ id: s.id, path: [...path, s.id], label: i ? `${stops[i - 1].name} to ${s.name}` : `Getting to ${s.name}`, amount: s.arrivalCost, date: s.startDate }] : []),
+    ...travelCosts(s.split === "stops" ? s.children : [], undefined, [...path, s.id]),
+  ]);
+  return home && home.amount > 0 ? [...legs, { id: "", path: [], label: "Getting home", ...home }] : legs;
+}
+export const tripTravel = (trip: Trip) => travelCosts(trip.stops, { amount: trip.returnCost, date: trip.endDate });
+/** Everything spent on a trip: what was logged, and the travel in the plan. */
+export const spentOn = (trip: Trip) =>
+  cents(sum(trip.expenses.filter((e) => !e.deleted).map((e) => e.amount)) + sum(tripTravel(trip).map((t) => t.amount)));
+
+/** The ids that lead to a stop, from the trip down. */
+export function stopPath(stops: Stop[], id: string): string[] {
+  for (const s of stops) {
+    if (s.id === id) return [id];
+    const inside = stopPath(s.children, id);
+    if (inside.length) return [s.id, ...inside];
+  }
+  return [];
+}
+
 /** Apply a change to the list of stops at a path ([] is the trip itself). */
 export function editStops(stops: Stop[], path: string[], fn: (stops: Stop[]) => Stop[]): Stop[] {
   if (!path.length) return fn(stops);
@@ -141,7 +181,7 @@ export function stopIssues(stop: Stop, before: Stop | undefined, bounds: { start
 
 /** Expenses as a file that spreadsheets open. */
 export function expensesCsv(trip: Trip): string {
-  const names = new Map(trip.stops.map((s) => [s.id, s.name]));
+  const names = new Map(flatStops(trip.stops).map(({ stop }) => [stop.id, stop.name]));
   const cell = (v: string | number) => {
     // A leading =, +, - or @ in text would run as a formula.
     const s = typeof v === "string" && /^[=+\-@\t]/.test(v) ? `'${v}` : String(v);
@@ -151,6 +191,7 @@ export function expensesCsv(trip: Trip): string {
     .filter((e) => !e.deleted)
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((e) => [e.date, e.note, e.category, names.get(e.stopId) ?? "Whole trip", e.amount, trip.currency, e.paid?.amount ?? e.amount, e.paid?.currency ?? trip.currency]);
+  rows.push(...tripTravel(trip).map((t) => [t.date, t.label, TRAVEL, names.get(t.id) ?? "Whole trip", t.amount, trip.currency, t.amount, trip.currency]));
   return [["Date", "What for", "Category", "Stop", "Amount", "Currency", "Paid", "Paid in"], ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
 }
 
@@ -239,7 +280,7 @@ export function duplicateTrip(trip: Trip): Trip {
 }
 
 /** How far into the trip a day is, 0 to 100. */
-export function daysGone(trip: Trip, now = today()): number {
+export function daysGone(trip: { startDate: string; endDate: string }, now = today()): number {
   if (!trip.startDate || !trip.endDate || now < trip.startDate) return 0;
   const days = nights(trip.startDate, trip.endDate) + 1;
   return Math.min(100, Math.round(((nights(trip.startDate, now) + 1) / days) * 100));

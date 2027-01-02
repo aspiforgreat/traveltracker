@@ -6,9 +6,9 @@ Plan what a trip costs stop by stop, then track what you actually spend. It work
 
 ![The plan for an example trip: money left, a route bar and the list of stops](docs/screenshots/plan.png)
 
-| Spending | Splitting a stop | Phone | Phone, dark |
+| Calendar | A stop | Phone | Phone, dark |
 | --- | --- | --- | --- |
-| ![Expenses by day, with filters](docs/screenshots/spending.png) | ![A stop's budget split by category](docs/screenshots/split.png) | ![The plan on a phone](docs/screenshots/phone-light.png) | ![Stops on a phone in the dark theme](docs/screenshots/phone-dark.png) |
+| ![Stops as bars on a month calendar](docs/screenshots/calendar.png) | ![A stop with its small calendar and expenses](docs/screenshots/split.png) | ![Stops on a phone](docs/screenshots/phone-light.png) | ![A phone in the dark theme](docs/screenshots/phone-dark.png) |
 
 ## What you can do
 
@@ -17,12 +17,16 @@ Plan what a trip costs stop by stop, then track what you actually spend. It work
 - Set a budget goal and add stops in order, with dates and the travel cost of each leg, including the way home.
 - Drag the knobs on the route bar to shift money between neighbours, or fit every stop to the goal at once.
 - Move money between two stops by dragging one onto the other, or from a stop's menu.
-- Reorder stops with the ≡ handle.
+- Reorder stops with the ≡ handle, and add one between two others with the + on that leg.
+- See where you are on each day in the calendar. Drag a stop to move it (hold it first on a phone), drag its ends to change the stay, or tap two days to add one.
+- Pick a stop's dates on one calendar, first day then last.
 - Split a stop by category, or into smaller stops with their own legs.
 - Duplicate a trip's plan to start the next one.
 
 **Spend**
 
+- On a computer, stops are on the left and their expenses on the right. On a phone, swipe or use the bar at the bottom.
+- Travel costs from the plan count as spent, so you don't enter them twice.
 - Log expenses by stop and category, in any currency.
 - Compare spending with the plan by stop and by category, and see what is left per day.
 - Filter by category, day or text, and export the expenses as a spreadsheet (CSV).

@@ -5,9 +5,9 @@ import "./styles.css";
 import { SettingsDialog, TripDialog } from "./dialogs";
 import { MapBackground } from "./MapBackground";
 import { formatRange } from "./model";
-import { StopPage } from "./StopPage";
 import { isCurrentKey, isKey, linkTo, start, useStore, type SyncState } from "./store";
-import { TripPage } from "./TripPage";
+import { TripPage, type Pane } from "./TripPage";
+import { Calendar } from "./Calendar";
 import { TripsPage } from "./TripsPage";
 import { download, Icon, SaveFoot, Sheet, useGlassEvent, type IconName } from "./ui";
 
@@ -42,8 +42,9 @@ function Find({ trips, trip, run }: { trips: Trip[]; trip?: Trip; run: (command:
         {option("trip", "plus", "New trip", "Action", "add create")}
         {option("settings", "settings", "Settings", "Devices, look, backup", "theme dark light accent sound link qr phone")}
         {trips.flatMap((t) => [
-          option(`#/trip/${t.id}`, "plan", t.name, t.startDate ? formatRange(t.startDate, t.endDate, true) : "Plan", "plan trip"),
-          option(`#/spending/${t.id}`, "spending", `Spending in ${t.name}`, "Spending", "expenses"),
+          option(`#/trip/${t.id}`, "plan", t.name, t.startDate ? formatRange(t.startDate, t.endDate, true) : "Stops", "plan trip"),
+          option(`#/calendar/${t.id}`, "calendar", `Calendar of ${t.name}`, "Calendar", "dates days"),
+          option(`#/spending/${t.id}`, "spending", `Expenses in ${t.name}`, "Expenses", "spending"),
           ...t.stops.map((s) => option(`#/trip/${t.id}/${s.id}`, "split", s.name, t.name, "stop")),
         ])}
       </ul>
@@ -65,12 +66,19 @@ function LinkSheet({ id }: { id: string }) {
   );
 }
 
-const phone = matchMedia("(max-width: 640px)");
-const onPhone = (fn: () => void) => (phone.addEventListener("change", fn), () => phone.removeEventListener("change", fn));
+const media = (query: string) => {
+  const list = matchMedia(query);
+  const watch = (fn: () => void) => (list.addEventListener("change", fn), () => list.removeEventListener("change", fn));
+  return () => useSyncExternalStore(watch, () => list.matches);
+};
+const usePhone = media("(max-width: 640px)");
+const useWide = media("(min-width: 960px)");
 
 function App() {
   // On a phone the header is part of the page. Glass floating there gets a second blur from iOS.
-  const small = useSyncExternalStore(onPhone, () => phone.matches);
+  const small = usePhone();
+  const wide = useWide();
+  const [calendar, setCalendar] = useState(false);
   const hash = useSyncExternalStore(subscribe, () => location.hash);
   const { doc, sync } = useStore();
   const [settings, setSettings] = useState(false);
@@ -93,17 +101,20 @@ function App() {
   useEffect(() => { document.title = trip ? `${trip.name} | Travel budget` : "Travel budget"; }, [trip?.name]);
 
   const linking = view === "link" && isKey(id ?? "");
-  const place = trip && (view === "trip" || view === "spending") ? view : "trips";
+  const pane = trip && (view === "trip" || view === "spending" || view === "calendar") ? (view as Pane) : undefined;
+  const stopPath = pane && pane !== "calendar" ? path : [];
   const places: { key: string; name: string; icon: IconName; href: string }[] = [
     { key: "trips", name: "Trips", icon: "trips", href: "#/" },
     ...(focus ? [
-      { key: "trip", name: "Plan", icon: "plan" as const, href: `#/trip/${focus.id}` },
-      { key: "spending", name: "Spending", icon: "spending" as const, href: `#/spending/${focus.id}` },
+      { key: "trip", name: "Stops", icon: "plan" as const, href: `#/${["trip", focus.id, ...stopPath].join("/")}` },
+      { key: "spending", name: "Expenses", icon: "spending" as const, href: `#/${["spending", focus.id, ...stopPath].join("/")}` },
+      { key: "calendar", name: "Calendar", icon: "calendar" as const, href: `#/calendar/${focus.id}` },
     ] : []),
   ];
   const addExpense = () => {
     if (!focus) return;
-    location.hash = `#/spending/${focus.id}`;
+    // Stay on this trip's screen if it already shows expenses.
+    if (!(trip && (pane === "spending" || (wide && pane === "trip")))) location.hash = `#/${["spending", focus.id, ...stopPath].join("/")}`;
     setAdding(true);
   };
   const run = (command: string) => (command === "expense" ? addExpense() : command === "trip" ? setNewTrip(true) : setSettings(true));
@@ -115,27 +126,40 @@ function App() {
       <MapBackground />
       <div className="topfade" aria-hidden="true" />
       <header className={small ? "topbar" : "topbar lg-bar lg-float at-top"}>
-        <a className="lg-name" href="#/">Travel budget</a>
-        {focus && <div className="lg-segmented on-computer" role="group" aria-label="Main">
-          {places.map((p) => (
-            <button key={p.key} type="button" aria-pressed={p.key === place} onClick={() => { location.hash = p.href; }}><Icon name={p.icon} /> {p.name}</button>
-          ))}
-        </div>}
+        {pane ? <a className="lg-button is-quiet home" href="#/"><Icon name="home" /> Trips</a> : <a className="lg-name" href="#/">Travel budget</a>}
+        {pane && !small && <a className="lg-name current" href={`#/trip/${trip!.id}`}>{trip!.name}</a>}
         <span className="lg-spacer" />
         {status}
         <button type="button" className="lg-tool" aria-label="Search" data-open="#find"><Icon name="search" /></button>
         <button type="button" className="lg-tool" aria-label="Settings" onClick={() => setSettings(true)}><Icon name="settings" /></button>
       </header>
 
-      {trip && view === "spending" ? <TripPage key={`s${trip.id}`} trip={trip} tab="spending" adding={adding} onAdding={setAdding} />
-        : trip && view === "trip" ? (path.length ? <StopPage key={hash} trip={trip} path={path} /> : <TripPage key={trip.id} trip={trip} tab="plan" adding={false} onAdding={setAdding} />)
-        : id && (view === "trip" || view === "spending") ? <main><p className="lead">This trip isn't on this device, or it was deleted. <a href="#/">See all trips</a></p></main>
+      {pane ? <TripPage key={trip!.id} trip={trip!} path={stopPath} pane={pane} wide={wide} adding={adding} onAdding={setAdding} />
+        : id && (view === "trip" || view === "spending" || view === "calendar") ? <main><p className="lead">This trip isn't on this device, or it was deleted. <a href="#/">See all trips</a></p></main>
         : <TripsPage onNew={() => setNewTrip(true)} />}
+
+      {/* On a computer the calendar waits in the corner, beside whatever is open. */}
+      {wide && pane && pane !== "calendar" && (
+        <div className="corner">
+          {calendar && (
+            <section className="corner-panel lg-glass" aria-label="Calendar">
+              <div className="cal-head">
+                <b>Calendar</b>
+                <a className="lg-button is-small is-quiet" href={`#/calendar/${trip!.id}`}>Open full size</a>
+              </div>
+              <Calendar key={trip!.id} trip={trip!} />
+            </section>
+          )}
+          <button type="button" className="lg-button is-primary lg-touch" aria-expanded={calendar} onClick={() => setCalendar(!calendar)}>
+            <Icon name="calendar" /> {calendar ? "Close calendar" : "Calendar"}
+          </button>
+        </div>
+      )}
 
       {focus && (
         <div className="lg-tabset lg-float at-bottom on-phone">
           <nav className="lg-tabbar lg-glass" aria-label="Main">
-            {places.map((p) => <a key={p.key} href={p.href} aria-current={p.key === place ? "page" : undefined}><Icon name={p.icon} />{p.name}</a>)}
+            {places.map((p) => <a key={p.key} href={p.href} aria-current={p.key === (pane ?? "trips") ? "page" : undefined}><Icon name={p.icon} />{p.name}</a>)}
           </nav>
           <button type="button" className="lg-orb is-primary lg-touch" aria-label={`Add an expense to ${focus.name}`} onClick={addExpense}><Icon name="plus" /></button>
         </div>

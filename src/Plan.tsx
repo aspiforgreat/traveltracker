@@ -25,7 +25,8 @@ export const StopIcon = ({ name, tone }: { name: string; tone: string }) => (
 );
 
 export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturnCost, onGoal, onChange, spent }: Props) {
-  const [adding, setAdding] = useState(false);
+  // The place in the list where a new stop goes; -1 lets its dates decide.
+  const [adding, setAdding] = useState<number>();
   const [editing, setEditing] = useState<Stop>();
   const [moving, setMoving] = useState<{ from?: string; to?: string }>();
   const [dragged, setDragged] = useState<string>();
@@ -89,7 +90,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
 
       <div className="section-head">
         <h2>Stops</h2>
-        <button type="button" className="lg-button is-primary lg-touch" onClick={() => setAdding(true)}><Icon name="plus" /> Add a stop</button>
+        <button type="button" className="lg-button is-primary lg-touch" onClick={() => setAdding(-1)}><Icon name="plus" /> Add a stop</button>
       </div>
 
       {stops.length > 1 && <p className="lg-hint on-computer">Drag one stop onto another to move money between them.</p>}
@@ -98,7 +99,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
         <ul className="lg-list lg-sortable route" ref={list}>
           {stops.map((stop, i) => {
             const n = m.nights(stop.startDate, stop.endDate);
-            const gone = spent?.get(stop.id) ?? 0;
+            const gone = m.sum(m.stopIds(stop).map((id) => spent?.get(id) ?? 0));
             const tone = m.stopTone(stop, i);
             const issues = m.stopIssues(stop, stops[i - 1], bounds);
             return (
@@ -108,6 +109,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
                 <div className="leg">
                   <Icon name="travel" />
                   <span>{leg(stop, i)}</span>
+                  <button type="button" className="lg-button is-icon is-quiet add-here" aria-label={`Add a stop before ${stop.name}`} onClick={() => setAdding(i)}><Icon name="plus" /></button>
                   <MoneyInput value={stop.arrivalCost} currency={currency} label={`Travel cost, ${leg(stop, i)}`} onSave={(arrivalCost) => patch(stop.id, { arrivalCost })} />
                 </div>
                 <div className="stop" draggable={stops.length > 1}
@@ -144,6 +146,7 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
               <div className="leg">
                 <Icon name="home" />
                 <span>Getting home</span>
+                <button type="button" className="lg-button is-icon is-quiet add-here" aria-label={`Add a stop after ${stops.at(-1)!.name}`} onClick={() => setAdding(stops.length)}><Icon name="plus" /></button>
                 <MoneyInput value={returnCost ?? 0} currency={currency} label="Travel cost, getting home" onSave={onReturnCost} />
               </div>
             </li>
@@ -151,12 +154,16 @@ export function Plan({ stops, goal, currency, bounds, base, returnCost, onReturn
         </ul>
       )}
 
-      {(adding || editing) && (
+      {(adding !== undefined || editing) && (
         <StopDialog stop={editing} tone={editing ? m.stopTone(editing, stops.indexOf(editing)) : m.freeTone(stops)} bounds={bounds} spare={left} currency={currency}
-          onClose={() => { setAdding(false); setEditing(undefined); }}
+          others={stops.filter((x) => x.id !== editing?.id)}
+          // Between two stops, the free days are the likely ones.
+          openAt={adding !== undefined && adding >= 0 ? stops[adding - 1]?.endDate || stops[adding]?.startDate : stops.at(-1)?.endDate}
+          onClose={() => { setAdding(undefined); setEditing(undefined); }}
           onSave={(s) => {
-            const toned = stops.map((x, i) => ({ ...x, tone: m.stopTone(x, i) }));
-            onChange(editing ? toned.map((x) => (x.id === s.id ? s : x)) : m.insertStop(toned, s));
+            const toned: Stop[] = stops.map((x, i) => ({ ...x, tone: m.stopTone(x, i) }));
+            onChange(editing ? toned.map((x) => (x.id === s.id ? s : x))
+              : adding !== undefined && adding >= 0 ? toned.toSpliced(adding, 0, s) : m.insertStop(toned, s));
           }} />
       )}
       {moving && (

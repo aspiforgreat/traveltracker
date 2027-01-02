@@ -16,6 +16,12 @@ function mergeById<T extends { id: string; updatedAt: number }>(
   return [...out.values()];
 }
 
+/** Whether two copies of a trip differ in nothing but their expenses. */
+export function samePlan(a: Trip, b: Trip) {
+  const plan = ({ expenses: _, updatedAt: __, ...rest }: Trip) => JSON.stringify(rest);
+  return plan(a) === plan(b);
+}
+
 /** Deleted things keep only what other devices need to delete them too. */
 export const slim = (doc: Doc): Doc => ({
   v: 1,

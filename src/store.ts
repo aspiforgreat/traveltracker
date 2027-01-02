@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isDoc, mergeDocs, slim } from "../shared/merge";
+import { isDoc, mergeDocs, slim, samePlan } from "../shared/merge";
 import type { Doc, Trip } from "../shared/types";
 
 const DOC = "travel.doc";
@@ -117,7 +117,10 @@ const byId = (id: string) => state.doc.trips.find((t) => t.id === id);
 export const stamp = (last = 0) => Math.max(Date.now(), last + 1);
 
 export function saveTrip(trip: Trip) {
-  const saved = { ...trip, updatedAt: stamp(byId(trip.id)?.updatedAt) };
+  const old = byId(trip.id);
+  // The trip's stamp says when its plan changed. Expenses carry their own, so
+  // logging one on a stale phone can't overwrite a newer plan from elsewhere.
+  const saved = { ...trip, updatedAt: old && samePlan(old, trip) ? old.updatedAt : stamp(old?.updatedAt) };
   change({
     v: 1,
     trips: byId(trip.id) ? state.doc.trips.map((t) => (t.id === trip.id ? saved : t)) : [...state.doc.trips, saved],

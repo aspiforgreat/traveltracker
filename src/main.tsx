@@ -65,7 +65,12 @@ function LinkSheet({ id }: { id: string }) {
   );
 }
 
+const phone = matchMedia("(max-width: 640px)");
+const onPhone = (fn: () => void) => (phone.addEventListener("change", fn), () => phone.removeEventListener("change", fn));
+
 function App() {
+  // On a phone the header is part of the page. Glass floating there gets a second blur from iOS.
+  const small = useSyncExternalStore(onPhone, () => phone.matches);
   const hash = useSyncExternalStore(subscribe, () => location.hash);
   const { doc, sync } = useStore();
   const [settings, setSettings] = useState(false);
@@ -108,7 +113,8 @@ function App() {
     <>
       <div className="backdrop lg-ambient" aria-hidden="true" />
       <MapBackground />
-      <header className="lg-bar lg-float at-top topbar">
+      <div className="topfade" aria-hidden="true" />
+      <header className={small ? "topbar" : "topbar lg-bar lg-float at-top"}>
         <a className="lg-name" href="#/">Travel budget</a>
         {focus && <div className="lg-segmented on-computer" role="group" aria-label="Main">
           {places.map((p) => (

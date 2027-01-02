@@ -250,6 +250,17 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           done.then(() => notify("Private link copied"), () => prompt("Copy this link", url));
         }}>Copy private link</button>
         <p className="lg-hint">Anyone with this link can see and change your trips. Keep a copy: it is also the way back in if this browser's data is cleared.</p>
+        {/* An app on the home screen has no address bar to open a link in. */}
+        <form className="lg-row" onSubmit={(e) => {
+          e.preventDefault();
+          const other = String(new FormData(e.currentTarget).get("link")).match(/[a-z2-9]{26}/)?.[0];
+          if (!other) return notify("That isn't a private link. Copy it from Settings on your other device.");
+          onClose();
+          location.hash = `#/link/${other}`;
+        }}>
+          <input className="lg-input paste" name="link" aria-label="Private link from another device" placeholder="Paste a link from another device" autoComplete="off" />
+          <button type="submit" className="lg-button">Link</button>
+        </form>
       </section>
       <section className="sheet-part">
         <h3>Look and sound</h3>
